@@ -4,6 +4,10 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- MIT licence.
+
 ## [2.0.0] - 2026-12-21
 
 Written again from scratch, as one program with a window and a terminal version.

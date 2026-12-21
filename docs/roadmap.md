@@ -7,7 +7,7 @@ What remains, in priority order, with enough context to pick each item up. Decis
 
 Where the work stands, to pick it up later (≤ 30 lines; history goes to `CHANGELOG.md`):
 
-- Version 2.0.0 is written and waits for review: window, terminal, undo, restore.
+- Version 2.0.0 is released: window, terminal, undo, restore.
 
 ## Backlog
 
@@ -28,4 +28,4 @@ released. A fact not verified says so.
 
 Decisions waiting for the maintainer, including inferred rules not yet confirmed:
 
-- The repository has no licence: without one, nobody may legally reuse the code. Which one?
+None now.
