@@ -11,6 +11,8 @@ cargo run --bin wav2flac-gui                # window
 bash scripts/check.sh                       # format, lints, tests, agent files: must pass
 ```
 
+You changed only manuals? `python scripts/agents.py check` is enough.
+
 No Rust on the computer? Docker is enough for the check:
 
 ```bash
