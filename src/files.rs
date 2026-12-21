@@ -72,11 +72,22 @@ pub fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
     (safe && !relative.contains('\0')).then(|| root.join(path))
 }
 
+/// Not valid on Windows, although macOS and Linux may accept it.
+fn is_forbidden(c: char) -> bool {
+    c.is_ascii_control() || r#"<>:"/\|?*"#.contains(c)
+}
+
+pub fn is_plain_name(name: &str) -> bool {
+    name.is_ascii() && !name.contains(is_forbidden)
+}
+
 /// Plain characters only, all valid on Windows, macOS and Linux.
 pub fn ascii_name(name: &str) -> String {
-    let plain: String = deunicode::deunicode_with_tofu(name, "_")
+    // their usual transcriptions ("<<", "*") would become underscores
+    let name = name.replace('«', "(").replace('»', ")").replace('•', "x");
+    let plain: String = deunicode::deunicode_with_tofu(&name, "_")
         .chars()
-        .map(|c| if c.is_ascii_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c })
+        .map(|c| if is_forbidden(c) { '_' } else { c })
         .collect();
     // transliterated words end with a space, also before the extension; and Windows drops spaces and dots at the end of a name
     let plain = plain.replace(" .", ".");
@@ -186,6 +197,8 @@ mod tests {
         assert_eq!(ascii_name("Città più – n°1.wav"), "Citta piu - ndeg1.wav");
         assert_eq!(ascii_name("è?..."), "e_");
         assert_eq!(ascii_name("鼓.wav"), "Gu.wav");
+        assert_eq!(ascii_name("«Loop» • a:b.wav"), "(Loop) x a_b.wav");
+        assert!(!is_plain_name("what?.wav") && is_plain_name("Kick 01.wav"));
     }
 
     #[test]

@@ -232,7 +232,7 @@ impl Run<'_> {
         };
         for path in tree.files.iter().chain(tree.folders.iter().rev()) {
             let name = files::file_name(path);
-            if name.is_ascii() || !protection.allows_rename(path) {
+            if files::is_plain_name(&name) || !protection.allows_rename(path) {
                 continue;
             }
             if self.note(path, self.relocate(path, path.with_file_name(files::ascii_name(&name)))) {

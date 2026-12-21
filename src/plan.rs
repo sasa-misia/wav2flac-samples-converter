@@ -85,7 +85,7 @@ pub struct Plan {
     pub left: Vec<Left>,
     /// Files that FLAC can hold only by rounding, left out because the user did not ask for them.
     pub lossy: Vec<Left>,
-    /// Files and folders whose name has characters outside ASCII.
+    /// Files and folders whose name has accents, or characters that Windows forbids.
     pub renames: usize,
     /// Folders without any file, removed at the end.
     pub empty_folders: Vec<PathBuf>,
@@ -181,7 +181,7 @@ pub fn make(root: &Path, options: &Options, control: &Control) -> Result<Plan> {
         let moved: HashSet<&Path> = plan.moves.iter().map(|moved| moved.from.as_path()).collect();
         let all = tree.files.iter().chain(&tree.folders);
         plan.renames = all
-            .filter(|path| protection.allows_rename(path) && !files::file_name(path).is_ascii())
+            .filter(|path| protection.allows_rename(path) && !files::is_plain_name(&files::file_name(path)))
             .filter(|path| !moved.contains(path.as_path()) && !plan.empty_folders.contains(path))
             .count();
     }
