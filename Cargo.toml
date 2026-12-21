@@ -1,0 +1,46 @@
+[package]
+name = "wav2flac"
+version = "2.0.0"
+edition = "2024"
+description = "Turns sample libraries into verified lossless FLAC, tidies them up, and can go back to the original files"
+repository = "https://github.com/sasa-misia/wav2flac-samples-converter"
+default-run = "wav2flac"
+
+[[bin]]
+name = "wav2flac"
+path = "src/main.rs"
+
+[[bin]]
+name = "wav2flac-gui"
+path = "src/gui/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+deunicode = "1"
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+flac-codec = "1.3"
+fs4 = "0.13"
+md5 = "0.8"
+rayon = "1"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+claxon = "0.4"
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# the tests encode real audio: without optimisation they take minutes
+[profile.dev.package.flac-codec]
+opt-level = 3
