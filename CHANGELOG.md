@@ -8,10 +8,13 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 Written again from scratch, as one program with a window and a terminal version.
 
+**macOS**: the files are added after the others and have not been tried on a Mac. A test there found that undo
+deleted the hidden `._` files; the correction has not run on a Mac yet. Try a copy of your samples first.
+
 ### Added
 
 - A window, with a preview of everything before it happens.
-- Programs for macOS and Linux, besides Windows. The macOS files will be added later.
+- Programs for macOS and Linux, besides Windows.
 - Each FLAC is proved to give back the original, byte by byte, before the original is touched.
 - Loop points, markers and all other metadata are kept inside the FLAC.
 - `undo` for a whole run, and `restore` to go from FLAC back to WAV or AIFF.

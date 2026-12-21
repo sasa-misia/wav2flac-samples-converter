@@ -8,7 +8,7 @@ folder, and can put everything back as it was.
   come back with it.
 - **A preview first**: you see what will happen, then you decide. One click undoes a whole run.
 - **Ready to use**: one file for Windows or Linux, no ffmpeg and nothing else to install. The one for macOS is
-  added to a release later.
+  added after the others and has not been tried on a Mac.
 
 On 280 real samples it saved 44% of the space of the files it converted.
 
