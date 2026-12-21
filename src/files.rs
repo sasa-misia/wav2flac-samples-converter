@@ -58,6 +58,12 @@ pub fn move_file(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
+/// To ask before every `remove_dir`: macOS does not refuse a folder that holds only its hidden `._` files,
+/// it deletes them with it.
+pub fn is_empty_folder(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
+}
+
 /// Path below `root`, with `/`, valid on every system. `None` for names that are not readable text.
 pub fn relative(root: &Path, path: &Path) -> Option<String> {
     let parts: Option<Vec<&str>> =

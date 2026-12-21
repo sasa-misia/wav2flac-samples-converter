@@ -209,8 +209,7 @@ impl Run<'_> {
         candidates.extend(self.plan.empty_folders.iter().cloned());
         // the deepest first: a folder that held only empty folders is empty too
         for folder in self.tree().folders.iter().rev().filter(|folder| candidates.contains(*folder)) {
-            let is_empty = fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none());
-            if is_empty && self.note(folder, self.remove_folder(folder)) {
+            if files::is_empty_folder(folder) && self.note(folder, self.remove_folder(folder)) {
                 locked(&self.outcome).removed_folders.push(folder.clone());
             }
         }

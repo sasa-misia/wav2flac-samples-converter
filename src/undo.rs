@@ -137,8 +137,7 @@ fn move_back(to: &Path, from: &Path) -> Result<()> {
 /// Clears the folders this program made to collect files; anything still in use stays.
 fn remove_empty_parents(path: &Path) {
     for folder in path.ancestors().skip(1) {
-        // `remove_dir` refuses a folder that is not empty: that is where to stop
-        if fs::remove_dir(folder).is_err() {
+        if !files::is_empty_folder(folder) || fs::remove_dir(folder).is_err() {
             return;
         }
     }
