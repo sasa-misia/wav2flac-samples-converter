@@ -1,3 +1,9 @@
-wav2flac*.exe
-.vscode
-source/bin
+# build output: executables are published in the GitHub releases, never committed
+/target/
+/dist/
+*.exe
+
+.vscode/
+.agents/board/
+.claude/settings.local.json
+.claude/worktrees/
