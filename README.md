@@ -7,7 +7,8 @@ folder, and can put everything back as it was.
 - **Nothing is lost**: loop points, markers and every other piece of metadata go into the FLAC and
   come back with it.
 - **A preview first**: you see what will happen, then you decide. One click undoes a whole run.
-- **Ready to use**: one file for Windows, macOS or Linux. No ffmpeg and nothing else to install.
+- **Ready to use**: one file for Windows or Linux, no ffmpeg and nothing else to install. The one for macOS is
+  added after the others and has not been tried on a Mac.
 
 On 280 real samples it saved 44% of the space of the files it converted.
 
