@@ -2,6 +2,7 @@
 name = "wav2flac"
 version = "2.0.0"
 edition = "2024"
+license = "MIT"
 description = "Turns sample libraries into verified lossless FLAC, tidies them up, and can go back to the original files"
 repository = "https://github.com/sasa-misia/wav2flac-samples-converter"
 default-run = "wav2flac"
