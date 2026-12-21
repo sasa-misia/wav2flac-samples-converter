@@ -11,7 +11,7 @@ Written again from scratch, as one program with a window and a terminal version.
 ### Added
 
 - A window, with a preview of everything before it happens.
-- Programs for macOS and Linux, besides Windows.
+- Programs for macOS and Linux, besides Windows. The macOS files will be added later.
 - Each FLAC is proved to give back the original, byte by byte, before the original is touched.
 - Loop points, markers and all other metadata are kept inside the FLAC.
 - `undo` for a whole run, and `restore` to go from FLAC back to WAV or AIFF.
