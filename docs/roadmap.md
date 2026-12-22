@@ -7,7 +7,7 @@ What remains, in priority order, with enough context to pick each item up. Decis
 
 Where the work stands, to pick it up later (≤ 30 lines; history goes to `CHANGELOG.md`):
 
-- Version 2.0.0 is released: window, terminal, undo, restore.
+- Version 2.0.1 is released: window, terminal, undo, restore.
 
 ## Backlog
 
