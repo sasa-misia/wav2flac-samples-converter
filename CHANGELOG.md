@@ -13,8 +13,8 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 Written again from scratch, as one program with a window and a terminal version.
 
-**macOS**: the files are added after the others and have not been tried on a Mac. A test there found that undo
-deleted the hidden `._` files; the correction has not run on a Mac yet. Try a copy of your samples first.
+**macOS**: the automatic tests pass on a Mac, undo included, but nobody has tried the window and the terminal program
+there by hand yet. Try a copy of your samples first.
 
 ### Added
 
