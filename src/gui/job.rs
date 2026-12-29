@@ -56,7 +56,7 @@ impl<T: Send + 'static> Job<T> {
             }
         });
         if total > 0 {
-            ui.add(egui::ProgressBar::new(done as f32 / total as f32).desired_height(8.0));
+            super::theme::progress(ui, done as f32 / total as f32);
         } else {
             ui.spinner();
         }

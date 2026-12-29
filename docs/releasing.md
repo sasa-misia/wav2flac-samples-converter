@@ -67,8 +67,8 @@ Drawn by hand, with fewer strokes at small sizes: change the drawings together, 
 | File in `assets/` | For |
 | --- | --- |
 | `icon.ico` | Windows programs, 16 to 256 pixels, three levels of detail |
-| `icon-mid.png` | Window and taskbar on Windows and Linux |
-| `icon.png` | README, and the Dock while the macOS app runs |
+| `icon-mid.png` | Window and taskbar on Windows and Linux; the top of the page on every system |
+| `icon.png` | README, the Dock while the macOS app runs, and the empty page on every system |
 | `icon.icns` | macOS app in the Finder: the images of `icon.ico` from 32 pixels up, and `icon.png` |
 
 Linux on Wayland takes the icon from an installed `.desktop` file, which a program in a single file does not have.

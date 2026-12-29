@@ -20,12 +20,14 @@ const WINDOW_SIZE: [f32; 2] = [820.0, 720.0];
 const MIN_WINDOW_SIZE: [f32; 2] = [560.0, 480.0];
 const PAGE_WIDTH: f32 = 720.0;
 const MARGIN: f32 = 24.0;
+const HEADER_PICTURE: f32 = 52.0;
+const EMPTY_PICTURE: f32 = 112.0;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
-            .with_icon(icon::load().map_err(eframe::Error::AppCreation)?)
+            .with_icon(icon::window().map_err(eframe::Error::AppCreation)?)
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()
@@ -37,7 +39,15 @@ fn main() -> eframe::Result {
         options,
         Box::new(|creation| {
             theme::apply(&creation.egui_ctx);
-            let mut app = App::default();
+            let mut app = App {
+                small_picture: theme::picture(&creation.egui_ctx, "small", &icon::small()?),
+                large_picture: theme::picture(&creation.egui_ctx, "large", &icon::large()?),
+                folder: None,
+                options: Options::default(),
+                can_undo: false,
+                job: None,
+                view: View::Empty,
+            };
             if let Some(folder) = folder {
                 app.open(&creation.egui_ctx, folder);
             }
@@ -64,8 +74,9 @@ enum View {
     Failed(String),
 }
 
-#[derive(Default)]
 struct App {
+    small_picture: egui::TextureHandle,
+    large_picture: egui::TextureHandle,
     folder: Option<PathBuf>,
     options: Options,
     can_undo: bool,
@@ -163,9 +174,7 @@ impl App {
     }
 
     fn page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Samples to FLAC");
-        theme::weak(ui, "Smaller files, identical sound. Every original can come back, byte by byte.");
-        ui.add_space(6.0);
+        self.header(ui);
         self.folder_card(ui, ctx);
         if let Some(job) = &self.job {
             theme::card(ui, |ui| job.show(ui));
@@ -205,11 +214,30 @@ impl App {
         }
     }
 
+    fn header(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            // on the first page the drawing is already there, larger
+            if self.folder.is_some() {
+                theme::show_picture(ui, &self.small_picture, HEADER_PICTURE);
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.heading("Samples to FLAC");
+                theme::weak(
+                    ui,
+                    "Smaller files, identical sound. Every original can come back, byte by byte.",
+                );
+            });
+        });
+        theme::separator(ui);
+    }
+
     fn folder_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         theme::card(ui, |ui| {
             let Some(folder) = self.folder.clone() else {
                 ui.vertical_centered(|ui| {
                     ui.add_space(24.0);
+                    theme::show_picture(ui, &self.large_picture, EMPTY_PICTURE);
                     if theme::primary(ui, true, "Choose a folder") {
                         self.pick(ctx);
                     }

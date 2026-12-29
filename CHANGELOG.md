@@ -9,6 +9,11 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 - A new icon, drawn by hand: in the files, the window and the taskbar. The window had the logo of the library it is made with.
 - *Look again* is a button of its own, to go on after a stop or an undo.
 
+### Changed
+
+- The window has the colours of the icon, petrol and cream, in light and dark, with a few hand-drawn lines. Checkboxes and
+  errors are easier to see.
+
 ### Fixed
 
 - With the originals deleted, undo and rebuild could not write back a WAV or AIFF whose name had almost the maximum
