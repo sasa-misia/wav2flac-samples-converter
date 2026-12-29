@@ -4,6 +4,8 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
 ### Added
 
 - A new icon, drawn by hand: in the files, the window and the taskbar. The window had the logo of the library it is made with.
