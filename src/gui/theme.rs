@@ -23,6 +23,8 @@ struct Palette {
     /// Behind a progress bar and in a text field.
     hollow: Color32,
     selected: Color32,
+    /// The row of a table under the mouse: not to be taken for the selected one.
+    row_hovered: Color32,
 }
 
 const PETROL: Color32 = Color32::from_rgb(0, 102, 109);
@@ -46,6 +48,7 @@ const LIGHT: Palette = Palette {
     outline: Color32::from_rgb(80, 142, 146),
     hollow: Color32::from_rgb(220, 235, 232),
     selected: MIST,
+    row_hovered: Color32::from_rgb(232, 241, 234),
 };
 
 const DARK: Palette = Palette {
@@ -61,7 +64,8 @@ const DARK: Palette = Palette {
     control_hovered: Color32::from_rgb(10, 116, 123),
     outline: Color32::from_rgb(61, 169, 166),
     hollow: NIGHT,
-    selected: PETROL,
+    selected: Color32::from_rgb(10, 116, 123),
+    row_hovered: Color32::from_rgb(4, 82, 88),
 };
 
 const LINE: f32 = 1.5;
@@ -97,10 +101,12 @@ fn color(visuals: &mut egui::Visuals, palette: &Palette) {
     // the text of a selected item keeps its usual colour, so what is behind it must suit that one
     visuals.selection.bg_fill = palette.selected;
     visuals.selection.stroke = Stroke::new(1.0, palette.text);
+    visuals.table.hovered_row_fill = Some(palette.row_hovered);
     let widgets = &mut visuals.widgets;
+    // whole widths: egui rounds the room it leaves for them, and a button would change size under the mouse
     for (widget, fill, line) in [
         (&mut widgets.inactive, palette.control, Stroke::new(1.0, palette.outline)),
-        (&mut widgets.hovered, palette.control_hovered, Stroke::new(LINE, palette.accent)),
+        (&mut widgets.hovered, palette.control_hovered, Stroke::new(1.0, palette.accent)),
         // also what the keyboard is on: the strongest outline
         (&mut widgets.active, palette.control_hovered, Stroke::new(2.0, palette.text)),
         (&mut widgets.open, palette.control_hovered, Stroke::new(1.0, palette.outline)),
@@ -120,8 +126,13 @@ pub fn primary(ui: &mut egui::Ui, enabled: bool, text: &str) -> bool {
     let palette = palette(ui);
     ui.add_enabled_ui(enabled, |ui| {
         let behind = ui.painter().add(Shape::Noop);
+        // here and not with `Button::stroke`, for which egui still leaves room: the button would shrink
+        let widgets = &mut ui.visuals_mut().widgets;
+        for widget in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
+            widget.bg_stroke = Stroke::NONE;
+        }
         let text = RichText::new(text).color(palette.on_accent).strong();
-        let button = ui.add(egui::Button::new(text).fill(Color32::TRANSPARENT).stroke(Stroke::NONE));
+        let button = ui.add(egui::Button::new(text).fill(Color32::TRANSPARENT));
         let fill = if button.hovered() { palette.accent_hovered } else { palette.accent };
         let line = if button.has_focus() { Stroke::new(2.0, palette.text) } else { Stroke::NONE };
         ui.painter().set(behind, PathShape::convex_polygon(cut_by_hand(button.rect), fill, line));
@@ -157,9 +168,10 @@ pub fn separator(ui: &mut egui::Ui) {
     const HEIGHT: f32 = 10.0;
     const POINT_EVERY: f32 = 9.0;
     const HATCHES: u8 = 5;
+    const HATCH_WIDTH: f32 = 7.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), HEIGHT), egui::Sense::hover());
     let stroke = Stroke::new(LINE, palette(ui).outline);
-    let end = rect.right() - f32::from(HATCHES) * 7.0 - 6.0;
+    let end = rect.right() - f32::from(HATCHES) * HATCH_WIDTH - 6.0;
     let mut points = Vec::new();
     let mut x = rect.left();
     while x < end {
@@ -170,10 +182,10 @@ pub fn separator(ui: &mut egui::Ui) {
     }
     ui.painter().add(Shape::line(points, stroke));
     for hatch in 0..HATCHES {
-        let left = end + f32::from(hatch) * 7.0;
+        let left = end + f32::from(hatch) * HATCH_WIDTH;
         let uneven = f32::from(hatch % 2) * 1.5;
         ui.painter().line_segment(
-            [Pos2::new(left, rect.bottom() - uneven), Pos2::new(left + 7.0, rect.top() + uneven)],
+            [Pos2::new(left, rect.bottom() - uneven), Pos2::new(left + HATCH_WIDTH, rect.top() + uneven)],
             stroke,
         );
     }
@@ -248,6 +260,7 @@ mod tests {
                 ("button under the mouse", p.text, p.control_hovered),
                 ("text field", p.text, p.hollow),
                 ("selected item", p.text, p.selected),
+                ("row under the mouse", p.text, p.row_hovered),
             ] {
                 let found = contrast(text, behind);
                 assert!(found >= 4.5, "{name}, {what}: {found:.1}");
@@ -256,6 +269,29 @@ mod tests {
             for behind in [p.page, p.card] {
                 let found = contrast(p.outline, behind);
                 assert!(found >= 3.0, "{name}, outline: {found:.1}");
+            }
+        }
+    }
+
+    /// Two rows that look chosen would leave a doubt about which one the details describe.
+    #[test]
+    fn the_selected_row_is_the_one_that_stands_out() {
+        for (name, p) in [("light", LIGHT), ("dark", DARK)] {
+            for behind in [p.page, p.card] {
+                let (selected, hovered) = (contrast(p.selected, behind), contrast(p.row_hovered, behind));
+                assert!(selected > hovered * 1.15, "{name}: {selected:.2} against {hovered:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_button_keeps_its_size_under_the_mouse() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        for theme in [Theme::Light, Theme::Dark] {
+            let widgets = &ctx.style_of(theme).visuals.widgets;
+            for widget in [&widgets.inactive, &widgets.hovered, &widgets.active, &widgets.open] {
+                assert_eq!(widget.bg_stroke.width.fract(), 0.0);
             }
         }
     }
