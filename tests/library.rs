@@ -340,12 +340,12 @@ fn a_stopped_way_back_says_so_and_can_be_finished() {
     let stop = |done, _| cancelled.store(done == 1, Ordering::Relaxed);
     let flacs = undo::flac_files(root).unwrap();
     let rebuilt = undo::restore(&flacs, false, &Control { cancelled: &cancelled, step: &stop });
-    assert_eq!(report::way_back(&rebuilt).0, ["Stopped before the end.", "1 original rebuilt"]);
+    assert_eq!(report::way_back(&rebuilt).lines, ["Stopped before the end.", "1 original rebuilt"]);
     fs::remove_file(root.join("a.wav")).unwrap();
     cancelled.store(false, Ordering::Relaxed);
     let undone = undo::undo(root, &Control { cancelled: &cancelled, step: &stop }).unwrap();
     assert_eq!(
-        report::way_back(&undone).0,
+        report::way_back(&undone).lines,
         ["Stopped before the end: undo again to finish.", "1 change undone"]
     );
     undo_all(root);
@@ -355,5 +355,54 @@ fn a_stopped_way_back_says_so_and_can_be_finished() {
 #[test]
 fn a_rebuild_without_flac_files_says_so() {
     let nothing = undo::restore(&[], false, &control(&AtomicBool::new(false)));
-    assert_eq!(report::way_back(&nothing).0, ["No FLAC files to rebuild from."]);
+    assert_eq!(report::way_back(&nothing).lines, ["No FLAC files to rebuild from."]);
+}
+
+/// A FLAC of another program: the audio of `flac` without what this one adds.
+fn made_elsewhere(flac: &Path, seed: usize) {
+    use flac_codec::encode::{FlacSampleWriter, Options};
+    let numbers: Vec<i32> = tone(4000 + seed).iter().map(|value| (value * 30000.0) as i32).collect();
+    let options = Options::best().tag("COMMENT", "mine");
+    let file = std::io::BufWriter::new(fs::File::create(flac).unwrap());
+    let mut writer =
+        FlacSampleWriter::new(file, options, 44_100, 16u32, 1, Some(numbers.len() as u64)).unwrap();
+    writer.write(&numbers).unwrap();
+    writer.finalize().unwrap();
+}
+
+#[test]
+fn undo_never_deletes_a_flac_made_elsewhere() {
+    let folder = folder_with(&[("Kick.wav", sample(1))]);
+    let root = folder.path();
+    apply(root, &deleting());
+    made_elsewhere(&root.join("Kick.flac"), 7);
+    let mine = fs::read(root.join("Kick.flac")).unwrap();
+    let undone = undo_once(root);
+    assert_eq!((undone.restored, undone.gone.len()), (0, 1));
+    assert_eq!(contents(root), Contents::from([("Kick.flac".into(), mine)]));
+}
+
+#[test]
+fn a_flac_kept_by_a_rebuild_is_listed() {
+    let folder = tempfile::tempdir().unwrap();
+    let flac = folder.path().join("Kick.flac");
+    made_elsewhere(&flac, 7);
+    let result = undo::restore(std::slice::from_ref(&flac), true, &control(&AtomicBool::new(false)));
+    assert!(flac.exists() && folder.path().join("Kick.wav").exists());
+    assert_eq!((result.restored, result.gone.len(), result.errors.len()), (1, 1, 0));
+}
+
+#[test]
+fn undo_tells_why_a_flac_was_kept() {
+    let folder = folder_with(&[("Kick.wav", sample(1))]);
+    let root = folder.path();
+    apply(root, &Options::default());
+    let flac = root.join("Kick.flac");
+    let mut bytes = fs::read(&flac).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0x55;
+    fs::write(&flac, bytes).unwrap();
+    let undone = undo_once(root);
+    assert_eq!(fs::read(root.join("Kick.wav")).unwrap(), sample(1));
+    assert!(flac.exists() && undone.gone[0].why.contains("damaged"), "{:?}", undone.gone);
 }

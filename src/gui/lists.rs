@@ -33,7 +33,8 @@ pub fn plan(ui: &mut egui::Ui, plan: &Plan) {
 
 /// The folder is already at the top of the page.
 fn short(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root).unwrap_or(path).display().to_string()
+    let inside = path.strip_prefix(root).ok().filter(|inside| !inside.as_os_str().is_empty());
+    inside.unwrap_or(path).display().to_string()
 }
 
 pub fn left(ui: &mut egui::Ui, title: &str, root: &Path, files: &[Left]) {

@@ -13,7 +13,14 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 - With the originals deleted, undo and rebuild could not write back a WAV or AIFF whose name had almost the maximum
   length. Nothing was lost: the FLAC stayed, with everything inside.
-- Undo no longer stops at a run that changed nothing: it goes to the one before.
+- With the originals deleted, undo took any FLAC with the right name for its own: one made by another program, put
+  there later, was turned into a plain WAV and deleted with its tags. Now it stays, and is listed.
+- A move to another disk that fails leaves the file where it was, without half a copy that stopped every later undo,
+  and the copy is safely on the disk before the file goes away.
+- Undo no longer stops at a run that had nothing to do: it goes to the one before.
+- Undo tells the real reason when it keeps a FLAC, does not take a file it cannot look at for a missing one, and
+  refuses a diary with a damaged last line instead of skipping it.
+- `restore --remove-flac` lists the FLAC files it keeps, because another program made them.
 - A stopped undo or rebuild says so. A rebuild no longer tells you to "undo again".
 - A file dropped on the window, or a folder that does not exist, gets an answer instead of silence.
 - Clearer messages: "1 file" and not "1 files", another run in the same folder, sound values that are not numbers.

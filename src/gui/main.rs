@@ -189,12 +189,12 @@ impl App {
             }
             View::Undone(undone) => {
                 theme::card(ui, |ui| {
-                    let (lines, errors) = report::way_back(&undone);
-                    lines.iter().for_each(|line| {
+                    let words = report::way_back(&undone);
+                    words.lines.iter().for_each(|line| {
                         ui.label(line);
                     });
-                    lists::left(ui, "Not put back", &root, &undone.gone);
-                    lists::left(ui, errors, &root, &undone.errors);
+                    lists::left(ui, words.gone, &root, &undone.gone);
+                    lists::left(ui, words.errors, &root, &undone.errors);
                 });
                 self.view = View::Undone(undone);
             }

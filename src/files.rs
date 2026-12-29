@@ -1,8 +1,8 @@
 //! Small file system helpers: names, safe moves, portable paths.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
 /// Lower-case extension without the dot; empty when there is none.
@@ -48,13 +48,44 @@ pub fn move_file(from: &Path, to: &Path) -> Result<()> {
         fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
     }
     match fs::rename(from, to) {
-        Err(error) if error.kind() == ErrorKind::CrossesDevices => {
-            let size = fs::copy(from, to)?;
-            ensure!(size == fs::metadata(from)?.len(), "incomplete copy of {}", from.display());
-            fs::remove_file(from)?;
-            Ok(())
-        }
+        Err(error) if error.kind() == ErrorKind::CrossesDevices => move_by_copy(from, to),
         result => result.with_context(|| format!("cannot move {}", from.display())),
+    }
+}
+
+/// Between two disks. When it fails, only the source is left: half a copy would stop every later undo.
+fn move_by_copy(from: &Path, to: &Path) -> Result<()> {
+    let mut source = fs::File::open(from).with_context(|| format!("cannot open {}", from.display()))?;
+    let mut copy = fs::File::create_new(to).with_context(|| format!("cannot create {}", to.display()))?;
+    let copied = (|| -> Result<()> {
+        let data = source.metadata()?;
+        let size = io::copy(&mut source, &mut copy)?;
+        ensure!(size == data.len(), "it changed while it was copied");
+        copy.set_modified(data.modified()?)?;
+        // the source goes away next: the copy must be on the disk and not only in memory
+        copy.sync_all()?;
+        fs::set_permissions(to, data.permissions())?;
+        Ok(())
+    })();
+    // Windows does not delete an open file
+    drop((source, copy));
+    let moved = copied.and_then(|()| Ok(fs::remove_file(from)?));
+    match moved {
+        Ok(()) => Ok(()),
+        Err(error) => discard(to, Err(error.context(format!("cannot move {}", from.display())))),
+    }
+}
+
+/// Deletes an unfinished file, if it is there, without hiding the error that left it unfinished.
+pub fn discard<T>(part: &Path, result: Result<T>) -> Result<T> {
+    let Err(error) = fs::remove_file(part) else { return result };
+    if error.kind() == ErrorKind::NotFound {
+        return result;
+    }
+    let cleanup = format!("cannot delete {}: {error}", part.display());
+    match result {
+        Ok(_) => Err(anyhow!(cleanup)),
+        Err(first) => Err(first.context(cleanup)),
     }
 }
 
@@ -148,7 +179,8 @@ pub fn walk(root: &Path, enter: &dyn Fn(&Path) -> bool) -> Tree {
 /// Refuses folders where tidying up would be a disaster: a whole disk, the system, the user's home.
 pub fn check_root(root: &Path) -> Result<PathBuf> {
     let root = std::path::absolute(root)?;
-    ensure!(root.exists(), "{} does not exist", root.display());
+    let found = root.try_exists().with_context(|| format!("cannot open {}", root.display()))?;
+    ensure!(found, "{} does not exist", root.display());
     ensure!(root.is_dir(), "{} is not a folder", root.display());
     // the real path, or a link or other capital letters would hide what the folder is
     let real = fs::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
@@ -202,6 +234,33 @@ mod tests {
         fs::write(&b, "b").unwrap();
         assert!(move_file(&a, &b).is_err());
         assert_eq!(fs::read_to_string(&b).unwrap(), "b");
+    }
+
+    #[test]
+    fn a_move_between_disks_leaves_one_whole_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        let modified = fs::metadata(&a).unwrap().modified().unwrap();
+        move_by_copy(&a, &b).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read_to_string(&b).unwrap(), "a");
+        assert_eq!(fs::metadata(&b).unwrap().modified().unwrap(), modified);
+        // a folder cannot be read as a file: nothing half done stays behind
+        fs::create_dir(&a).unwrap();
+        assert!(move_by_copy(&a, &folder.path().join("c")).is_err());
+        assert!(a.exists() && !folder.path().join("c").exists());
+        // and what was already there is never touched
+        assert!(move_by_copy(&b, &a).is_err() && a.is_dir() && b.exists());
+    }
+
+    #[test]
+    fn cleaning_up_never_hides_the_first_error() {
+        let folder = tempfile::tempdir().unwrap();
+        // a folder is not removed as a file
+        let error = discard::<()>(folder.path(), Err(anyhow!("the disk is full"))).unwrap_err();
+        assert!(format!("{error:#}").contains("the disk is full"), "{error:#}");
+        assert!(discard(&folder.path().join("nothing"), Ok(1)).is_ok());
     }
 
     #[test]

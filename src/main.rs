@@ -145,7 +145,7 @@ fn convert(cli: ConvertOptions) -> Result<()> {
     }
     if !outcome.errors.is_empty() {
         print_left("Errors", &outcome.errors, true);
-        bail!("some files were not handled; they are still in their place");
+        bail!("not everything went well: see the errors above");
     }
     Ok(())
 }
@@ -203,12 +203,12 @@ fn print_left(title: &str, files: &[Left], with_paths: bool) {
 }
 
 fn finish_undo(result: undo::Undone) -> Result<()> {
-    let (lines, errors) = report::way_back(&result);
-    lines.iter().for_each(|line| println!("{line}"));
-    print_left("Not put back", &result.gone, true);
-    print_left(errors, &result.errors, true);
+    let words = report::way_back(&result);
+    words.lines.iter().for_each(|line| println!("{line}"));
+    print_left(words.gone, &result.gone, true);
+    print_left(words.errors, &result.errors, true);
     if !result.errors.is_empty() {
-        bail!("some files were not handled; nothing was lost");
+        bail!("not everything went well: see the errors above");
     }
     Ok(())
 }

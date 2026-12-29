@@ -93,15 +93,15 @@ fn numbers(folder: &Path) -> Result<Vec<(u32, PathBuf)>> {
     Ok(found)
 }
 
-/// Diary of the last run not undone yet. One that changed nothing leaves an empty diary, which would hide the
-/// run before it.
+/// Diary of the last run not undone yet. One without a whole line tells of no change, and would hide the run
+/// before it.
 pub fn last(root: &Path) -> Result<Option<PathBuf>> {
     let folder = root.join(WORK_FOLDER);
     if !folder.is_dir() {
         return Ok(None);
     }
     for (_, path) in numbers(&folder)?.into_iter().rev() {
-        if files::extension(&path) == "jsonl" && fs::metadata(&path)?.len() > 0 {
+        if files::extension(&path) == "jsonl" && fs::read(&path)?.contains(&b'\n') {
             return Ok(Some(path));
         }
     }
@@ -117,7 +117,7 @@ pub fn read(path: &Path) -> Result<Vec<Entry>> {
         match serde_json::from_slice(line) {
             Ok(entry) => entries.push(entry),
             // a power cut can leave the last line half written: that change had not started yet
-            Err(_) if index + 1 == lines.len() => {}
+            Err(_) if index + 1 == lines.len() && content.last() != Some(&b'\n') => {}
             Err(error) => bail!("{} is damaged at line {}: {error}", path.display(), index + 1),
         }
     }
@@ -133,7 +133,8 @@ pub fn mark_undone(path: &Path) -> Result<()> {
 pub fn lock(root: &Path) -> Result<File> {
     let folder = root.join(WORK_FOLDER);
     fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
-    let file = File::options().create(true).truncate(false).write(true).open(folder.join("lock"))?;
+    let file = File::options().create(true).truncate(false).write(true).open(folder.join("lock"));
+    let file = file.with_context(|| format!("cannot open {}", folder.join("lock").display()))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => bail!("another run is working on this folder"),
@@ -166,5 +167,23 @@ mod tests {
             format!("{:#}", lock(folder.path()).unwrap_err()),
             "another run is working on this folder"
         );
+    }
+
+    #[test]
+    fn a_diary_cut_at_its_first_line_does_not_hide_the_run_before() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = Journal::start(folder.path()).unwrap();
+        first.write(&Entry::RemoveFolder { path: "a".into() }).unwrap();
+        let second = Journal::start(folder.path()).unwrap();
+        fs::write(&second.path, "{\"action\":\"mo").unwrap();
+        assert_eq!(last(folder.path()).unwrap(), Some(first.path));
+    }
+
+    #[test]
+    fn a_whole_line_that_cannot_be_read_is_never_skipped() {
+        let folder = tempfile::tempdir().unwrap();
+        let journal = Journal::start(folder.path()).unwrap();
+        fs::write(&journal.path, "{\"action\":\"unknown\"}\n").unwrap();
+        assert!(read(&journal.path).unwrap_err().to_string().contains("line 1"));
     }
 }

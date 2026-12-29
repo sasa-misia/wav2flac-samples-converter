@@ -6,7 +6,7 @@ use crate::parameters::WORK_FOLDER;
 use crate::plan::{Control, Left, is_hidden};
 use anyhow::{Context, Result, bail, ensure};
 use std::fs;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// The two ways to have the originals again.
@@ -22,7 +22,8 @@ pub enum Way {
 pub struct Undone {
     pub way: Way,
     pub restored: usize,
-    /// Changes that can no longer be undone, because the user deleted or replaced something since.
+    /// Changes that can no longer be undone, because the user deleted or replaced something since; for a
+    /// rebuild, the FLAC files kept although they were to be removed.
     pub gone: Vec<Left>,
     /// Worth another try.
     pub errors: Vec<Left>,
@@ -83,16 +84,16 @@ fn undo_entry(root: &Path, entry: &Entry) -> Result<Step> {
     match entry {
         Entry::RemoveFolder { path } => {
             let path = place(root, path)?;
-            let missing = !path.exists();
+            let missing = !exists(&path)?;
             fs::create_dir_all(&path)?;
             Ok(if missing { Step::Done } else { Step::Nothing })
         }
         Entry::Move { from, to } => {
             let (from, to) = (place(root, from)?, place(root, to)?);
-            if exists(&to) {
+            if exists(&to)? {
                 return move_back(&to, &from).map(|()| Step::Done);
             }
-            Ok(if from.exists() { Step::Nothing } else { Step::Gone("It is no longer there".into()) })
+            Ok(if exists(&from)? { Step::Nothing } else { Step::Gone("It is no longer there".into()) })
         }
         Entry::Convert { from, flac, kept, created } => {
             let kept = kept.as_ref().map(|kept| place(root, kept)).transpose()?;
@@ -105,12 +106,21 @@ fn undo_entry(root: &Path, entry: &Entry) -> Result<Step> {
 /// another one, saved later.
 fn undo_conversion(from: &Path, flac: &Path, kept: Option<&Path>, created: bool) -> Result<Step> {
     let mut step = Step::Nothing;
-    if let Some(kept) = kept.filter(|kept| exists(kept)) {
+    let there = exists(flac)?;
+    if let Some(kept) = kept
+        && exists(kept)?
+    {
         move_back(kept, from)?;
         step = Step::Done;
-    } else if !exists(from) {
-        if !flac.exists() {
+    } else if !exists(from)? {
+        if !there {
             return Ok(Step::Gone("Neither the original nor its FLAC are there".into()));
+        }
+        // it would give a plain WAV, not the original, and then its own tags and pictures would go with it
+        if created && !rebuild::origin(flac)?.is_stored {
+            return Ok(Step::Gone(
+                "Its original was deleted, and this FLAC was made by another program".into(),
+            ));
         }
         if rebuild::is_lossy(flac)? {
             return Ok(Step::Gone("Its original was deleted, and the FLAC has a loss".into()));
@@ -118,16 +128,19 @@ fn undo_conversion(from: &Path, flac: &Path, kept: Option<&Path>, created: bool)
         write_original(flac, from)?;
         step = Step::Done;
     }
-    if !created || !flac.exists() {
+    if !created || !there {
         return Ok(step);
     }
     // a FLAC with loss never gives back the bytes: it goes only if its original has just come back
-    let is_copy = match step {
-        Step::Done if rebuild::is_lossy(flac)? => true,
-        _ => rebuild::prove(flac, from).is_ok(),
+    let proof = match (&step, rebuild::is_lossy(flac)) {
+        (Step::Done, Ok(true)) => Ok(()),
+        (_, Ok(_)) => rebuild::prove(flac, from),
+        (_, Err(error)) => Err(error),
     };
-    if !is_copy {
-        return Ok(Step::Gone("Another file has this name now, so the FLAC was kept".into()));
+    if let Err(error) = proof {
+        return Ok(Step::Gone(format!(
+            "The FLAC was kept, it does not give back the file next to it: {error:#}"
+        )));
     }
     fs::remove_file(flac).context("cannot delete the FLAC")?;
     Ok(step)
@@ -136,7 +149,7 @@ fn undo_conversion(from: &Path, flac: &Path, kept: Option<&Path>, created: bool)
 /// The diary may have been edited: nothing outside the folder is touched, not even through a link.
 fn place(root: &Path, text: &str) -> Result<PathBuf> {
     let path = files::inside(root, text).context("the diary names a file outside the folder")?;
-    let parent = path.ancestors().skip(1).find(|folder| exists(folder)).unwrap_or(root);
+    let parent = path.ancestors().skip(1).find(|folder| folder.symlink_metadata().is_ok()).unwrap_or(root);
     ensure!(
         fs::canonicalize(parent)?.starts_with(fs::canonicalize(root)?),
         "the diary names a file outside the folder"
@@ -144,8 +157,13 @@ fn place(root: &Path, text: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn exists(path: &Path) -> bool {
-    path.symlink_metadata().is_ok()
+/// A file that cannot be looked at is not a missing one.
+fn exists(path: &Path) -> Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("cannot look at {}", path.display())),
+    }
 }
 
 fn move_back(to: &Path, from: &Path) -> Result<()> {
@@ -169,14 +187,11 @@ fn write_original(flac: &Path, target: &Path) -> Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    // never longer than the name of the original, which can be as long as a name can be
+    // a short name: the one of the original can already be as long as a name can be
     let part = FreeNames::default().take(target.with_file_name("w2f.part"));
     let file = fs::File::create_new(&part).with_context(|| format!("cannot create {}", part.display()))?;
     let result = fill(flac, file).and_then(|()| files::move_file(&part, target));
-    if result.is_err() && part.exists() {
-        fs::remove_file(&part).with_context(|| format!("cannot delete {}", part.display()))?;
-    }
-    result
+    files::discard(&part, result)
 }
 
 fn fill(flac: &Path, file: fs::File) -> Result<()> {
@@ -212,7 +227,10 @@ pub fn restore(flacs: &[PathBuf], remove_flac_files: bool, control: &Control) ->
             break;
         }
         match restore_one(flac, remove_flac_files, &mut names) {
-            Ok(()) => result.restored += 1,
+            Ok(kept) => {
+                result.restored += 1;
+                result.gone.extend(kept);
+            }
             Err(error) => result.errors.push(Left { path: flac.clone(), why: format!("{error:#}") }),
         }
         (control.step)(index + 1, flacs.len());
@@ -220,13 +238,18 @@ pub fn restore(flacs: &[PathBuf], remove_flac_files: bool, control: &Control) ->
     result
 }
 
-fn restore_one(flac: &Path, remove: bool, names: &mut FreeNames) -> Result<()> {
+fn restore_one(flac: &Path, remove: bool, names: &mut FreeNames) -> Result<Option<Left>> {
     let origin = rebuild::origin(flac)?;
     let target = names.take(flac.with_extension(origin.extension));
     write_original(flac, &target)?;
-    if remove && origin.is_stored {
-        rebuild::prove(flac, &target).context("the proof failed, so the FLAC was kept")?;
-        fs::remove_file(flac).context("cannot delete the FLAC")?;
+    if !remove {
+        return Ok(None);
     }
-    Ok(())
+    if !origin.is_stored {
+        let why = "Made by another program: its tags and pictures have no place in a WAV".into();
+        return Ok(Some(Left { path: flac.to_path_buf(), why }));
+    }
+    rebuild::prove(flac, &target).context("the proof failed, so the FLAC was kept")?;
+    fs::remove_file(flac).context("cannot delete the FLAC")?;
+    Ok(None)
 }

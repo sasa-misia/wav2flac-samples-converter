@@ -47,11 +47,18 @@ pub fn summary(outcome: &Outcome) -> Vec<String> {
     lines
 }
 
-/// What an undo or a rebuild did, and what to do about its errors.
-pub fn way_back(undone: &Undone) -> (Vec<String>, &'static str) {
+/// What an undo or a rebuild has to say.
+pub struct WayBack {
+    pub lines: Vec<String>,
+    /// Titles of the two lists of files.
+    pub gone: &'static str,
+    pub errors: &'static str,
+}
+
+pub fn way_back(undone: &Undone) -> WayBack {
     let nothing =
         !undone.cancelled && undone.restored == 0 && undone.gone.is_empty() && undone.errors.is_empty();
-    let (stopped, done, errors) = match undone.way {
+    let (stopped, done, gone, errors) = match undone.way {
         Way::Undo => (
             "Stopped before the end: undo again to finish.",
             if nothing {
@@ -59,6 +66,7 @@ pub fn way_back(undone: &Undone) -> (Vec<String>, &'static str) {
             } else {
                 counted(undone.restored, "change undone", "changes undone")
             },
+            "Not put back",
             "Errors: solve them and undo again",
         ),
         Way::Rebuild => (
@@ -68,11 +76,12 @@ pub fn way_back(undone: &Undone) -> (Vec<String>, &'static str) {
             } else {
                 counted(undone.restored, "original rebuilt", "originals rebuilt")
             },
+            "FLAC files kept",
             "Errors: these were not rebuilt",
         ),
     };
     let lines = if undone.cancelled { vec![stopped.into(), done] } else { vec![done] };
-    (lines, errors)
+    WayBack { lines, gone, errors }
 }
 
 pub fn text(plan: &Plan, outcome: &Outcome) -> String {
