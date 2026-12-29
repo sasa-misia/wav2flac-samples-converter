@@ -4,6 +4,11 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
+**macOS**: this version has not been tested on a Mac, neither by the automatic tests nor by hand. It changes how files are
+copied, moved and deleted: on a Mac, try it on a copy of your samples first. On Windows and Linux the automatic tests pass.
+
 ### Added
 
 - A new icon, drawn by hand: in the files, the window and the taskbar. The window had the logo of the library it is made with.
