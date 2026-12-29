@@ -1,8 +1,8 @@
 //! Small file system helpers: names, safe moves, portable paths.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
 /// Lower-case extension without the dot; empty when there is none.
@@ -48,13 +48,102 @@ pub fn move_file(from: &Path, to: &Path) -> Result<()> {
         fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
     }
     match fs::rename(from, to) {
-        Err(error) if error.kind() == ErrorKind::CrossesDevices => {
-            let size = fs::copy(from, to)?;
-            ensure!(size == fs::metadata(from)?.len(), "incomplete copy of {}", from.display());
-            fs::remove_file(from)?;
-            Ok(())
-        }
+        Err(error) if error.kind() == ErrorKind::CrossesDevices => move_by_copy(from, to),
         result => result.with_context(|| format!("cannot move {}", from.display())),
+    }
+}
+
+/// Between two disks. The copy gets its name only when it is whole and on the disk: whenever this stops,
+/// at least one whole file is left, and nothing half done under the name of a good one.
+fn move_by_copy(from: &Path, to: &Path) -> Result<()> {
+    let (part, file) = new_part(to)?;
+    let copied = copy_whole(from, &part, file).and_then(|()| {
+        ensure!(to.symlink_metadata().is_err(), "{} already exists", to.display());
+        Ok(fs::rename(&part, to)?)
+    });
+    if let Err(error) = copied {
+        return discard(&part, Err(error.context(format!("cannot move {}", from.display()))));
+    }
+    remove_source(from, to)
+}
+
+/// `fs::copy` and not a copy of the bytes: macOS and Windows may keep more beside them (resource forks,
+/// extended attributes, alternate streams).
+fn copy_whole(from: &Path, part: &Path, file: fs::File) -> Result<()> {
+    let source = fs::metadata(from)?;
+    let writable = file.metadata()?.permissions();
+    // Windows does not copy over a file open elsewhere
+    drop(file);
+    fs::copy(from, part)?;
+    // a copy of a read-only file cannot be opened for writing
+    fs::set_permissions(part, writable)?;
+    let copy = fs::File::options().write(true).open(part)?;
+    ensure!(copy.metadata()?.len() == source.len(), "it changed while it was copied");
+    copy.set_modified(source.modified()?)?;
+    // the source goes away next: the copy must be on the disk and not only in memory
+    copy.sync_all()?;
+    Ok(fs::set_permissions(part, source.permissions())?)
+}
+
+/// After an error the copy goes away only if the source is surely still there: on a network disk a file can
+/// be deleted and the answer lost.
+fn remove_source(from: &Path, copy: &Path) -> Result<()> {
+    match fs::remove_file(from) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            let failed = Err(error).with_context(|| format!("cannot move {}", from.display()));
+            if from.symlink_metadata().is_ok() { discard(copy, failed) } else { failed }
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A new, empty file beside `target`, to fill before it takes that name. Its own name is short, because the
+/// one of the target can already be as long as a name can be.
+pub fn new_part(target: &Path) -> Result<(PathBuf, fs::File)> {
+    let mut number = 1;
+    loop {
+        let part = target.with_file_name(format!("w2f{number}.part"));
+        match fs::File::create_new(&part) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => number += 1,
+            result => {
+                let file = result.with_context(|| format!("cannot create {}", part.display()))?;
+                return Ok((part, file));
+            }
+        }
+    }
+}
+
+/// Two different files with the same bytes; the same file reached by two paths is not a copy.
+pub fn are_copies(a: &Path, b: &Path) -> Result<bool> {
+    let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|data| data.is_file());
+    if !is_file(a) || !is_file(b) || fs::canonicalize(a)? == fs::canonicalize(b)? {
+        return Ok(false);
+    }
+    let open = |path: &Path| {
+        fs::File::open(path).map(BufReader::new).with_context(|| format!("cannot open {}", path.display()))
+    };
+    let (mut a, mut b) = (open(a)?, open(b)?);
+    loop {
+        let (left, right) = (a.fill_buf()?, b.fill_buf()?);
+        let common = left.len().min(right.len());
+        if common == 0 || left[..common] != right[..common] {
+            return Ok(left.is_empty() && right.is_empty());
+        }
+        a.consume(common);
+        b.consume(common);
+    }
+}
+
+/// Deletes an unfinished file, if it is there, without hiding the error that left it unfinished.
+pub fn discard<T>(part: &Path, result: Result<T>) -> Result<T> {
+    let Err(error) = fs::remove_file(part) else { return result };
+    if error.kind() == ErrorKind::NotFound {
+        return result;
+    }
+    let cleanup = format!("cannot delete {}: {error}", part.display());
+    match result {
+        Ok(_) => Err(anyhow!(cleanup)),
+        Err(first) => Err(first.context(cleanup)),
     }
 }
 
@@ -75,7 +164,12 @@ pub fn relative(root: &Path, path: &Path) -> Option<String> {
 pub fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
     let path = Path::new(relative);
     let safe = path.components().all(|part| matches!(part, Component::Normal(_)));
-    (safe && !relative.contains('\0')).then(|| root.join(path))
+    (safe && !relative.contains('\0')).then(|| below(root, relative))
+}
+
+/// The same path written as the system writes it: the diary always uses `/`.
+pub fn below(root: &Path, relative: &str) -> PathBuf {
+    root.join(Path::new(relative).components().collect::<PathBuf>())
 }
 
 /// Not valid on Windows, although macOS and Linux may accept it.
@@ -143,6 +237,8 @@ pub fn walk(root: &Path, enter: &dyn Fn(&Path) -> bool) -> Tree {
 /// Refuses folders where tidying up would be a disaster: a whole disk, the system, the user's home.
 pub fn check_root(root: &Path) -> Result<PathBuf> {
     let root = std::path::absolute(root)?;
+    let found = root.try_exists().with_context(|| format!("cannot open {}", root.display()))?;
+    ensure!(found, "{} does not exist", root.display());
     ensure!(root.is_dir(), "{} is not a folder", root.display());
     // the real path, or a link or other capital letters would hide what the folder is
     let real = fs::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;
@@ -196,6 +292,73 @@ mod tests {
         fs::write(&b, "b").unwrap();
         assert!(move_file(&a, &b).is_err());
         assert_eq!(fs::read_to_string(&b).unwrap(), "b");
+    }
+
+    #[test]
+    fn a_move_between_disks_leaves_one_whole_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        let modified = fs::metadata(&a).unwrap().modified().unwrap();
+        move_by_copy(&a, &b).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read_to_string(&b).unwrap(), "a");
+        assert_eq!(fs::metadata(&b).unwrap().modified().unwrap(), modified);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+        // a folder cannot be read as a file: nothing half done stays behind
+        fs::create_dir(&a).unwrap();
+        assert!(move_by_copy(&a, &folder.path().join("c")).is_err());
+        assert!(a.exists() && !folder.path().join("c").exists());
+        // and what was already there is never touched
+        assert!(move_by_copy(&b, &a).is_err() && a.is_dir() && b.exists());
+    }
+
+    #[test]
+    fn a_read_only_file_moves_between_disks_and_stays_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let (a, b) = (folder.path().join("a"), folder.path().join("b"));
+        fs::write(&a, "a").unwrap();
+        let mut permissions = fs::metadata(&a).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&a, permissions.clone()).unwrap();
+        move_by_copy(&a, &b).unwrap();
+        assert!(!a.exists() && fs::metadata(&b).unwrap().permissions() == permissions);
+    }
+
+    #[test]
+    fn the_only_file_left_is_never_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let (gone, copy) = (folder.path().join("gone"), folder.path().join("copy"));
+        fs::write(&copy, "x").unwrap();
+        // deleted by the network disk, which then says that it is not there
+        remove_source(&gone, &copy).unwrap();
+        assert!(copy.exists());
+        // still there: a folder is not removed as a file
+        fs::create_dir(&gone).unwrap();
+        assert!(remove_source(&gone, &copy).is_err());
+        assert!(gone.exists() && !copy.exists());
+    }
+
+    #[test]
+    fn a_file_is_not_a_copy_of_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        for (name, text) in [("a", "same"), ("b", "same"), ("c", "same and more"), ("d", "")] {
+            fs::write(path(name), text).unwrap();
+        }
+        assert!(are_copies(&path("a"), &path("b")).unwrap());
+        for (a, b) in [("a", "a"), ("a", "c"), ("c", "a"), ("a", "d"), ("a", "missing")] {
+            assert!(!are_copies(&path(a), &path(b)).unwrap(), "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn cleaning_up_never_hides_the_first_error() {
+        let folder = tempfile::tempdir().unwrap();
+        // a folder is not removed as a file
+        let error = discard::<()>(folder.path(), Err(anyhow!("the disk is full"))).unwrap_err();
+        assert!(format!("{error:#}").contains("the disk is full"), "{error:#}");
+        assert!(discard(&folder.path().join("nothing"), Ok(1)).is_ok());
     }
 
     #[test]

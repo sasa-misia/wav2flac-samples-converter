@@ -127,19 +127,12 @@ impl Run<'_> {
         let made = self.make(conversion, &part, lossy);
         let is_smaller = made.as_ref().is_ok_and(|size| *size < conversion.size);
         if !is_smaller {
-            if part.exists() {
-                fs::remove_file(&part)?;
-            }
-            made?;
+            files::discard(&part, made)?;
             locked(&self.outcome).not_smaller.push(original.clone());
             return Ok(());
         }
         let flac = locked(&self.names).take(wanted);
-        let result = self.finish(conversion, &flac, Some(&part));
-        if part.exists() {
-            fs::remove_file(&part)?;
-        }
-        result
+        files::discard(&part, self.finish(conversion, &flac, Some(&part)))
     }
 
     /// Writes the FLAC, proves it and returns its size.

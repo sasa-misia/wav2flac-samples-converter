@@ -4,6 +4,35 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- A new icon, drawn by hand: in the files, the window and the taskbar. The window had the logo of the library it is made with.
+- *Look again* is a button of its own, to go on after a stop or an undo.
+
+### Changed
+
+- The window has the colours of the icon, petrol and cream, in light and dark, with a few hand-drawn lines. Checkboxes and
+  errors are easier to see.
+
+### Fixed
+
+- With the originals deleted, undo and rebuild could not write back a WAV or AIFF whose name had almost the maximum
+  length. Nothing was lost: the FLAC stayed, with everything inside.
+- With the originals deleted, undo took any FLAC with the right name for its own: one made by another program, put
+  there later, was turned into a plain WAV and deleted with its tags. Now it stays, and is listed. The same with the
+  originals kept, when the other FLAC has the same audio.
+- A move to another disk can fail or be interrupted at any moment: at least one whole file is left, never half a copy
+  under its name, and undo goes on from there.
+- Undo can be repeated when a FLAC is open in another program. One made with loss then stays, and is listed: nothing can
+  prove it any more.
+- Undo no longer stops at a run that had nothing to do: it goes to the one before.
+- Undo tells the real reason when it keeps a FLAC, does not take a file it cannot look at for a missing one, and
+  refuses a diary with a damaged last line instead of skipping it.
+- `restore --remove-flac` lists the FLAC files it keeps, because another program made them.
+- A stopped undo or rebuild says so. A rebuild no longer tells you to "undo again".
+- A file dropped on the window, or a folder that does not exist, gets an answer instead of silence.
+- Clearer messages: "1 file" and not "1 files", another run in the same folder, sound values that are not numbers.
+
 ## [2.0.1] - 2026-12-22
 
 ### Added

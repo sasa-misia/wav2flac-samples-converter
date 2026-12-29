@@ -32,7 +32,7 @@ pub fn fit(path: &Path, source: &Source) -> Result<Fit> {
         for sample in bytes.chunks_exact(source.encoding.bytes()) {
             exact &= source.encoding.decode(sample).is_some_and(|number| number.trailing_zeros() >= unused);
             let value =
-                source.encoding.approximate(sample).context("it contains values that are not sound")?;
+                source.encoding.approximate(sample).context("it contains values that are not numbers")?;
             peak = peak.max(value.abs());
         }
         Ok(())

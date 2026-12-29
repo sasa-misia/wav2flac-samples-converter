@@ -1,3 +1,5 @@
+<img src="assets/icon.png" alt="" width="96">
+
 # wav2flac
 
 Turns your WAV and AIFF samples into FLAC **without losing a single byte**, tidies up the rest of the
