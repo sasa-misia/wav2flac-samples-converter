@@ -30,6 +30,7 @@ fn assert_comes_back(name: &str, bytes: &[u8]) -> Files {
     rebuild::rebuild(&files.flac, &mut rebuilt).unwrap();
     assert!(rebuilt == bytes, "{name}: {} bytes became {}", bytes.len(), rebuilt.len());
     rebuild::prove(&files.flac, &files.original).unwrap();
+    assert!(rebuild::is_unchanged(&files.flac, &files.original).unwrap(), "{name}");
     files
 }
 

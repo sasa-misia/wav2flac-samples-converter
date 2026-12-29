@@ -1,6 +1,6 @@
 //! A whole library: preview, run, undo.
 mod common;
-use common::{loop_chunk, tone, tone_bytes, wav};
+use common::{loop_chunk, tone, tone_bytes, wav, wav_chunk};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -488,4 +488,91 @@ fn undo_can_be_repeated_when_a_flac_is_in_use() {
     drop(block);
     undo_all(root);
     assert_eq!(contents(root), Contents::from([("Kick.wav".into(), sample(1))]));
+}
+
+/// What music programs do to the FLAC files of the user.
+fn edit(flac: &Path, change: impl Fn(&mut flac_codec::metadata::BlockList)) {
+    use flac_codec::{Error, metadata::update};
+    update(flac, |blocks| {
+        change(blocks);
+        Ok::<(), Error>(())
+    })
+    .unwrap();
+}
+
+fn set_tag(flac: &Path, field: &str, text: &str) {
+    use flac_codec::metadata::VorbisComment;
+    edit(flac, |blocks| blocks.update::<VorbisComment>(|tags| tags.set(field, text)));
+}
+
+fn add_picture(flac: &Path) {
+    use flac_codec::metadata::{Picture, PictureType};
+    edit(flac, |blocks| {
+        blocks.insert(Picture {
+            picture_type: PictureType::FrontCover,
+            media_type: "image/png".into(),
+            description: String::new(),
+            width: 1,
+            height: 1,
+            color_depth: 24,
+            colors_used: None,
+            data: vec![1, 2, 3],
+        });
+    });
+}
+
+/// With a title of its own, which goes into the tags of the FLAC.
+fn titled(seed: usize) -> Vec<u8> {
+    let title = wav_chunk(b"LIST", b"INFOINAM\x05\0\0\0Kick\0\0");
+    wav(1, 1, 16, &tone_bytes(5000 + seed, 2), &[title])
+}
+
+#[test]
+fn undo_keeps_a_flac_changed_by_the_user() {
+    for options in [Options::default(), deleting()] {
+        let names = ["added.wav", "changed.wav", "ending.wav", "picture.wav", "same.wav"];
+        let files: Vec<(&str, Vec<u8>)> = names.iter().map(|name| (*name, titled(1))).collect();
+        let folder = folder_with(&files);
+        let root = folder.path();
+        assert_eq!(apply(root, &options).converted, 5);
+        set_tag(&root.join("added.flac"), "GENRE", "Techno");
+        set_tag(&root.join("changed.flac"), "TITLE", "My kick");
+        add_picture(&root.join("picture.flac"));
+        // an ID3v1 tag, after the audio
+        let ending = root.join("ending.flac");
+        let tag = [b"TAG".as_slice(), &[b'x'; 125]].concat();
+        fs::write(&ending, [fs::read(&ending).unwrap(), tag].concat()).unwrap();
+        let undone = undo_once(root);
+        assert_eq!((undone.restored, undone.gone.len(), undone.errors.len()), (5, 4, 0), "{:?}", undone.gone);
+        assert!(undone.gone.iter().all(|left| left.why.contains("tags or pictures")), "{:?}", undone.gone);
+        let left = contents(root);
+        assert!(names.iter().all(|name| left[*name] == titled(1)));
+        let flacs: Vec<&String> = left.keys().filter(|path| path.ends_with(".flac")).collect();
+        assert_eq!(flacs, ["added.flac", "changed.flac", "ending.flac", "picture.flac"]);
+    }
+}
+
+#[test]
+fn undo_keeps_a_flac_with_loss_changed_by_the_user() {
+    let loud: Vec<u8> = tone(5000).iter().flat_map(|value| (*value as f32 * 3.0).to_le_bytes()).collect();
+    let loud = wav(3, 1, 32, &loud, &[]);
+    let folder = folder_with(&[("mine.wav", loud.clone()), ("same.wav", loud)]);
+    let root = folder.path();
+    assert_eq!(apply(root, &Options { lossy: true, ..Options::default() }).converted, 2);
+    set_tag(&root.join("mine.flac"), "GENRE", "Techno");
+    let undone = undo_once(root);
+    assert_eq!((undone.restored, undone.gone.len()), (2, 1), "{:?}", undone.gone);
+    assert_eq!(contents(root).keys().collect::<Vec<_>>(), ["mine.flac", "mine.wav", "same.wav"]);
+}
+
+#[test]
+fn a_rebuild_keeps_a_flac_changed_by_the_user() {
+    let folder = folder_with(&[("mine.wav", titled(1)), ("same.wav", titled(2))]);
+    let root = folder.path();
+    apply(root, &deleting());
+    set_tag(&root.join("mine.flac"), "GENRE", "Techno");
+    let flacs = undo::flac_files(root).unwrap();
+    let result = undo::restore(&flacs, true, &control(&AtomicBool::new(false)));
+    assert_eq!((result.restored, result.gone.len(), result.errors.len()), (2, 1, 0));
+    assert_eq!(contents(root).keys().collect::<Vec<_>>(), ["mine.flac", "mine.wav", "same.wav"]);
 }

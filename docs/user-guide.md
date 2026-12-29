@@ -56,10 +56,13 @@ loop points* (`--leave-loops`).
 
 - **Undo the last run**: button in the window, or `wav2flac undo FOLDER`. Everything returns to its
   place, also the originals that were deleted: they are rebuilt from the FLAC files, identical. What you
-  deleted or replaced since is listed, and no FLAC is deleted unless its original is really there.
-  Run it again to undo the run before.
+  deleted or replaced since is listed, and no FLAC is deleted unless its original is really there. A FLAC whose
+  tags or pictures you changed stays too. Run it again to undo the run before.
 - **Rebuild some originals**: *More* → *Rebuild WAV and AIFF*, or `wav2flac restore FILE_OR_FOLDER`. The
-  FLAC files stay, unless you add `--remove-flac`. A FLAC made by another program becomes a plain WAV.
+  FLAC files stay, unless you add `--remove-flac`, and even then those whose tags or pictures you changed. A FLAC made
+  by another program becomes a plain WAV.
+
+The window asks before both.
 
 Undo needs the folder `_wav2flac`, where the program keeps its diary: do not delete it until you are
 happy with the result.

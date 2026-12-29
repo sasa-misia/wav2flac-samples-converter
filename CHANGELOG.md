@@ -11,6 +11,7 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ### Changed
 
+- The window asks before undoing a run or rebuilding WAV and AIFF files.
 - The window has the colours of the icon, petrol and cream, in light and dark, with a few hand-drawn lines. Checkboxes and
   errors are easier to see.
 
@@ -23,6 +24,8 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
   originals kept, when the other FLAC has the same audio.
 - A move to another disk can fail or be interrupted at any moment: at least one whole file is left, never half a copy
   under its name, and undo goes on from there.
+- Undo and `restore --remove-flac` keep, and list, the FLAC files whose tags or pictures you changed: they were deleted,
+  and the changes with them.
 - Undo can be repeated when a FLAC is open in another program. One made with loss then stays, and is listed: nothing can
   prove it any more.
 - Undo no longer stops at a run that had nothing to do: it goes to the one before.

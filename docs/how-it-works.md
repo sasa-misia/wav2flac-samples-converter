@@ -51,7 +51,8 @@ same file.
 - No file is ever replaced: a name already taken becomes `Kick (2).flac`.
 - Two runs cannot work on the same folder together. Avoid running on a folder and on one inside it at the same time.
 - A whole disk, your home folder, the system folders and what is inside them are refused.
-- Undo deletes a FLAC only after checking again that its original is there with all its bytes.
+- Undo deletes a FLAC only after checking again that its original is there with all its bytes, and that the FLAC has only
+  the tags its conversion wrote: what you added since is nowhere else.
 
 ## Why no ffmpeg
 
