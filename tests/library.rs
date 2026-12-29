@@ -249,9 +249,9 @@ fn undo_works_after_the_collected_files_are_deleted() {
 fn undo_leaves_the_files_of_the_user_alone() {
     let folder = folder_with(&[("Kick.wav", sample(1))]);
     apply(folder.path(), &deleting());
-    put(folder.path(), "w2f.part", b"mine");
+    put(folder.path(), "w2f1.part", b"mine");
     undo_all(folder.path());
-    assert_eq!(fs::read(folder.path().join("w2f.part")).unwrap(), b"mine");
+    assert_eq!(fs::read(folder.path().join("w2f1.part")).unwrap(), b"mine");
     assert_eq!(fs::read(folder.path().join("Kick.wav")).unwrap(), sample(1));
 }
 
@@ -361,7 +361,7 @@ fn a_rebuild_without_flac_files_says_so() {
 /// A FLAC of another program: the audio of `flac` without what this one adds.
 fn made_elsewhere(flac: &Path, seed: usize) {
     use flac_codec::encode::{FlacSampleWriter, Options};
-    let numbers: Vec<i32> = tone(4000 + seed).iter().map(|value| (value * 30000.0) as i32).collect();
+    let numbers: Vec<i32> = tone(4000 + seed).iter().map(|value| (value * 32767.0) as i32).collect();
     let options = Options::best().tag("COMMENT", "mine");
     let file = std::io::BufWriter::new(fs::File::create(flac).unwrap());
     let mut writer =
@@ -405,4 +405,87 @@ fn undo_tells_why_a_flac_was_kept() {
     let undone = undo_once(root);
     assert_eq!(fs::read(root.join("Kick.wav")).unwrap(), sample(1));
     assert!(flac.exists() && undone.gone[0].why.contains("damaged"), "{:?}", undone.gone);
+}
+
+#[test]
+fn undo_goes_on_after_a_name_too_long_to_exist() {
+    let folder = folder_with(&[("b.wav", sample(2))]);
+    let root = folder.path();
+    apply(root, &Options::default());
+    // the conversion fails, but its line is already in the diary
+    let long = format!("{}.wav", "a".repeat(251));
+    put(root, &long, &sample(1));
+    apply(root, &Options::default());
+    // the older run can be reached
+    undo_all(root);
+    undo_all(root);
+    assert_eq!(contents(root), Contents::from([(long, sample(1)), ("b.wav".into(), sample(2))]));
+}
+
+#[test]
+fn undo_keeps_the_same_audio_encoded_again_elsewhere() {
+    let folder = folder_with(&[("Kick.wav", sample(1))]);
+    let root = folder.path();
+    apply(root, &Options::default());
+    // a plain WAV can be rebuilt also from a FLAC of others: that does not make it ours
+    made_elsewhere(&root.join("Kick.flac"), 1001);
+    let undone = undo_once(root);
+    assert_eq!((undone.restored, undone.gone.len()), (1, 1), "{:?}", undone.gone);
+    assert_eq!(undone.gone[0].path, root.join("Kick.flac"));
+    assert!(root.join("Kick.flac").exists());
+    assert_eq!(fs::read(root.join("Kick.wav")).unwrap(), sample(1));
+}
+
+#[test]
+fn undo_finishes_a_move_stopped_with_two_whole_files() {
+    let files = [("D/Kick.wav", sample(1)), ("D/x.asd", b"cache".to_vec()), ("D/y.asd", b"cache".to_vec())];
+    let folder = folder_with(&files);
+    let root = folder.path();
+    apply(root, &Options::default());
+    put(root, "D/x.asd", b"cache");
+    put(root, "D/y.asd", b"other");
+    let undone = undo_once(root);
+    assert_eq!(undone.errors.len(), 1, "only the different one is left to the user: {:?}", undone.errors);
+    let left: Vec<String> = contents(root).into_keys().filter(|path| path.ends_with(".asd")).collect();
+    assert_eq!(left.len(), 3, "{left:?}");
+    assert_eq!(fs::read(root.join("D/y.asd")).unwrap(), b"other");
+}
+
+/// Makes a file impossible to open for as long as the result lives.
+#[cfg(windows)]
+fn blocked(path: &Path) -> impl Drop + use<> {
+    use std::os::windows::fs::OpenOptionsExt;
+    struct Lock(#[allow(dead_code)] fs::File);
+    impl Drop for Lock {
+        fn drop(&mut self) {}
+    }
+    Lock(fs::File::options().read(true).share_mode(0).open(path).unwrap())
+}
+
+#[cfg(unix)]
+fn blocked(path: &Path) -> impl Drop + use<> {
+    struct Aside(std::path::PathBuf);
+    impl Drop for Aside {
+        fn drop(&mut self) {
+            fs::rename(self.0.with_extension("aside"), &self.0).unwrap();
+        }
+    }
+    // a link to itself is there, but cannot be opened, not even by an administrator
+    fs::rename(path, path.with_extension("aside")).unwrap();
+    std::os::unix::fs::symlink(path, path).unwrap();
+    Aside(path.to_path_buf())
+}
+
+#[test]
+fn undo_can_be_repeated_when_a_flac_is_in_use() {
+    let folder = folder_with(&[("Kick.wav", sample(1))]);
+    let root = folder.path();
+    apply(root, &Options::default());
+    let block = blocked(&root.join("Kick.flac"));
+    let first = undo_once(root);
+    assert_eq!((first.gone.len(), first.errors.len()), (0, 1), "{:?}", first.gone);
+    assert_eq!(fs::read(root.join("Kick.wav")).unwrap(), sample(1));
+    drop(block);
+    undo_all(root);
+    assert_eq!(contents(root), Contents::from([("Kick.wav".into(), sample(1))]));
 }

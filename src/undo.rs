@@ -42,6 +42,12 @@ enum Step {
     /// The change never happened, or a previous undo did its part.
     Nothing,
     Gone(String),
+    /// The original is there (`back`: it has just come back), but its FLAC is not ours to delete.
+    FlacKept {
+        back: bool,
+        flac: PathBuf,
+        why: String,
+    },
 }
 
 /// Undoes the last run. The diary stays open for another try when something fails.
@@ -64,6 +70,10 @@ pub fn undo(root: &Path, control: &Control) -> Result<Undone> {
             Ok(Step::Done) => result.restored += 1,
             Ok(Step::Nothing) => {}
             Ok(Step::Gone(why)) => result.gone.push(left(why)),
+            Ok(Step::FlacKept { back, flac, why }) => {
+                result.restored += usize::from(back);
+                result.gone.push(Left { path: flac, why });
+            }
             Err(error) => {
                 result.errors.push(left(format!("{error:#}")));
                 // the older changes are inside this folder, under the name it had: they must wait for it
@@ -131,19 +141,26 @@ fn undo_conversion(from: &Path, flac: &Path, kept: Option<&Path>, created: bool)
     if !created || !there {
         return Ok(step);
     }
-    // a FLAC with loss never gives back the bytes: it goes only if its original has just come back
-    let proof = match (&step, rebuild::is_lossy(flac)) {
-        (Step::Done, Ok(true)) => Ok(()),
-        (_, Ok(_)) => rebuild::prove(flac, from),
-        (_, Err(error)) => Err(error),
-    };
-    if let Err(error) = proof {
-        return Ok(Step::Gone(format!(
-            "The FLAC was kept, it does not give back the file next to it: {error:#}"
-        )));
+    // in use by another program: worth another try, unlike a FLAC that is damaged or different
+    fs::File::open(flac).with_context(|| format!("cannot open {}", flac.display()))?;
+    let back = matches!(step, Step::Done);
+    if let Err(error) = check_ours(flac, from, back) {
+        let why = format!("The FLAC was kept: {error:#}");
+        return Ok(Step::FlacKept { back, flac: flac.to_path_buf(), why });
     }
     fs::remove_file(flac).context("cannot delete the FLAC")?;
     Ok(step)
+}
+
+/// Before a FLAC is deleted. One with loss never gives back the bytes: it goes only if its original has just
+/// come `back`.
+fn check_ours(flac: &Path, original: &Path, back: bool) -> Result<()> {
+    // the same audio is not enough: encoded again elsewhere, it may have new tags and pictures
+    ensure!(rebuild::origin(flac)?.is_stored, "it was made by another program");
+    if back && rebuild::is_lossy(flac)? {
+        return Ok(());
+    }
+    rebuild::prove(flac, original).context("it does not give back the file next to it")
 }
 
 /// The diary may have been edited: nothing outside the folder is touched, not even through a link.
@@ -157,17 +174,24 @@ fn place(root: &Path, text: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// A file that cannot be looked at is not a missing one.
+/// A file that cannot be looked at is not a missing one; one whose name is too long cannot exist.
 fn exists(path: &Path) -> Result<bool> {
     match path.symlink_metadata() {
         Ok(_) => Ok(true),
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(false),
-        Err(error) => Err(error).with_context(|| format!("cannot look at {}", path.display())),
+        Err(error) => match error.kind() {
+            ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename => Ok(false),
+            _ => Err(error).with_context(|| format!("cannot look at {}", path.display())),
+        },
     }
 }
 
 fn move_back(to: &Path, from: &Path) -> Result<()> {
-    files::move_file(to, from)?;
+    // a move between two disks, stopped just before the end, leaves two whole files
+    if files::are_copies(to, from)? {
+        fs::remove_file(to).with_context(|| format!("cannot delete {}", to.display()))?;
+    } else {
+        files::move_file(to, from)?;
+    }
     remove_empty_parents(to);
     Ok(())
 }
@@ -187,9 +211,7 @@ fn write_original(flac: &Path, target: &Path) -> Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    // a short name: the one of the original can already be as long as a name can be
-    let part = FreeNames::default().take(target.with_file_name("w2f.part"));
-    let file = fs::File::create_new(&part).with_context(|| format!("cannot create {}", part.display()))?;
+    let (part, file) = files::new_part(target)?;
     let result = fill(flac, file).and_then(|()| files::move_file(&part, target));
     files::discard(&part, result)
 }

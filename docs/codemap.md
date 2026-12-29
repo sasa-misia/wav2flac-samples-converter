@@ -13,6 +13,7 @@ Add a row whenever a shared building block appears.
 | --- | --- |
 | A name that is free | `files::FreeNames` |
 | Move a file | `files::move_file` |
+| Write a file before it takes its name | `files::new_part`, `files::discard` |
 | Visit a folder | `files::walk` |
 | A path in the diary | `files::relative`, `files::inside` |
 | A number with its word ("1 file") | `report::counted` |

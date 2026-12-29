@@ -66,7 +66,7 @@ pub fn way_back(undone: &Undone) -> WayBack {
             } else {
                 counted(undone.restored, "change undone", "changes undone")
             },
-            "Not put back",
+            "Not undone",
             "Errors: solve them and undo again",
         ),
         Way::Rebuild => (
