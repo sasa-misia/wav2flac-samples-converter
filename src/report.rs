@@ -2,8 +2,14 @@
 use crate::files::human_size;
 use crate::plan::{Left, Plan};
 use crate::run::Outcome;
+use crate::undo::{Undone, Way};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+
+/// "1 file", "2 files": the number with the words that suit it.
+pub fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
 
 pub fn summary(outcome: &Outcome) -> Vec<String> {
     let mut lines = Vec::new();
@@ -14,26 +20,59 @@ pub fn summary(outcome: &Outcome) -> Vec<String> {
         let saved = outcome.bytes_before.saturating_sub(outcome.bytes_after);
         let percent = saved as f64 / outcome.bytes_before.max(1) as f64 * 100.0;
         lines.push(format!(
-            "{} files converted: {} instead of {} ({percent:.0}% saved)",
-            outcome.converted,
+            "{}: {} instead of {} ({percent:.0}% saved)",
+            counted(outcome.converted, "file converted", "files converted"),
             human_size(outcome.bytes_after),
             human_size(outcome.bytes_before),
         ));
     }
+    let with_loss = "of them with loss, as you chose: their originals are in _old_wav_keep";
     let counts = [
-        (outcome.lossy.len(), "of them with loss, as you chose: their originals are in _old_wav_keep"),
-        (outcome.moved, "files moved into their folder"),
-        (outcome.renamed, "names changed to plain characters"),
-        (outcome.removed_folders.len(), "empty folders removed"),
-        (outcome.not_smaller.len(), "files left as they were: FLAC would not be smaller"),
-        (outcome.errors.len(), "errors"),
+        (outcome.lossy.len(), with_loss, with_loss),
+        (outcome.moved, "file moved into its folder", "files moved into their folders"),
+        (outcome.renamed, "name changed to plain characters", "names changed to plain characters"),
+        (outcome.removed_folders.len(), "empty folder removed", "empty folders removed"),
+        (
+            outcome.not_smaller.len(),
+            "file left as it was: FLAC would not be smaller",
+            "files left as they were: FLAC would not be smaller",
+        ),
+        (outcome.errors.len(), "error", "errors"),
     ];
-    lines
-        .extend(counts.iter().filter(|(count, _)| *count > 0).map(|(count, what)| format!("{count} {what}")));
+    let present = counts.into_iter().filter(|(count, ..)| *count > 0);
+    lines.extend(present.map(|(count, one, many)| counted(count, one, many)));
     if lines.is_empty() {
         lines.push("Nothing to do.".into());
     }
     lines
+}
+
+/// What an undo or a rebuild did, and what to do about its errors.
+pub fn way_back(undone: &Undone) -> (Vec<String>, &'static str) {
+    let nothing =
+        !undone.cancelled && undone.restored == 0 && undone.gone.is_empty() && undone.errors.is_empty();
+    let (stopped, done, errors) = match undone.way {
+        Way::Undo => (
+            "Stopped before the end: undo again to finish.",
+            if nothing {
+                "Nothing to put back.".into()
+            } else {
+                counted(undone.restored, "change undone", "changes undone")
+            },
+            "Errors: solve them and undo again",
+        ),
+        Way::Rebuild => (
+            "Stopped before the end.",
+            if nothing {
+                "No FLAC files to rebuild from.".into()
+            } else {
+                counted(undone.restored, "original rebuilt", "originals rebuilt")
+            },
+            "Errors: these were not rebuilt",
+        ),
+    };
+    let lines = if undone.cancelled { vec![stopped.into(), done] } else { vec![done] };
+    (lines, errors)
 }
 
 pub fn text(plan: &Plan, outcome: &Outcome) -> String {

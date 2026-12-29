@@ -75,7 +75,12 @@ pub fn relative(root: &Path, path: &Path) -> Option<String> {
 pub fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
     let path = Path::new(relative);
     let safe = path.components().all(|part| matches!(part, Component::Normal(_)));
-    (safe && !relative.contains('\0')).then(|| root.join(path))
+    (safe && !relative.contains('\0')).then(|| below(root, relative))
+}
+
+/// The same path written as the system writes it: the diary always uses `/`.
+pub fn below(root: &Path, relative: &str) -> PathBuf {
+    root.join(Path::new(relative).components().collect::<PathBuf>())
 }
 
 /// Not valid on Windows, although macOS and Linux may accept it.
@@ -143,6 +148,7 @@ pub fn walk(root: &Path, enter: &dyn Fn(&Path) -> bool) -> Tree {
 /// Refuses folders where tidying up would be a disaster: a whole disk, the system, the user's home.
 pub fn check_root(root: &Path) -> Result<PathBuf> {
     let root = std::path::absolute(root)?;
+    ensure!(root.exists(), "{} does not exist", root.display());
     ensure!(root.is_dir(), "{} is not a folder", root.display());
     // the real path, or a link or other capital letters would hide what the folder is
     let real = fs::canonicalize(&root).with_context(|| format!("cannot open {}", root.display()))?;

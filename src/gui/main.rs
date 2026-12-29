@@ -9,10 +9,11 @@ use eframe::egui;
 use job::Job;
 use std::path::PathBuf;
 use wav2flac::files::human_size;
+use wav2flac::journal;
 use wav2flac::plan::{self, Options, Plan};
+use wav2flac::report::{self, counted};
 use wav2flac::run::{self, Outcome};
 use wav2flac::undo::{self, Undone};
-use wav2flac::{journal, report};
 
 const TITLE: &str = "wav2flac";
 const WINDOW_SIZE: [f32; 2] = [820.0, 720.0];
@@ -30,7 +31,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     // a folder dropped on the program's icon arrives as its first argument
-    let folder = std::env::args_os().nth(1).map(PathBuf::from).filter(|path| path.is_dir());
+    let folder = std::env::args_os().nth(1).map(PathBuf::from);
     eframe::run_native(
         TITLE,
         options,
@@ -78,7 +79,7 @@ impl eframe::App for App {
         self.collect_result();
         let dropped =
             ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).next());
-        if let Some(path) = dropped.filter(|path| path.is_dir() && self.job.is_none()) {
+        if let Some(path) = dropped.filter(|_| self.job.is_none()) {
             self.open(&ctx, path);
         }
         egui::CentralPanel::default().show(ui, |ui| {
@@ -170,6 +171,7 @@ impl App {
             theme::card(ui, |ui| job.show(ui));
             return;
         }
+        let root = self.folder.clone().unwrap_or_default();
         match std::mem::take(&mut self.view) {
             View::Empty => {}
             View::Preview(plan) => self.preview_page(ui, ctx, plan),
@@ -178,7 +180,7 @@ impl App {
                     report::summary(&outcome).iter().for_each(|line| {
                         ui.label(line);
                     });
-                    lists::left(ui, "Errors: these files are still in their place", &outcome.errors);
+                    lists::left(ui, "Errors: these files are still in their place", &root, &outcome.errors);
                     if let Some(report) = &outcome.report {
                         theme::weak(ui, format!("Report: {}", report.display()));
                     }
@@ -187,9 +189,12 @@ impl App {
             }
             View::Undone(undone) => {
                 theme::card(ui, |ui| {
-                    ui.label(format!("{} files put back", undone.restored));
-                    lists::left(ui, "Not put back", &undone.gone);
-                    lists::left(ui, "Errors: solve them and undo again", &undone.errors);
+                    let (lines, errors) = report::way_back(&undone);
+                    lines.iter().for_each(|line| {
+                        ui.label(line);
+                    });
+                    lists::left(ui, "Not put back", &root, &undone.gone);
+                    lists::left(ui, errors, &root, &undone.errors);
                 });
                 self.view = View::Undone(undone);
             }
@@ -219,14 +224,13 @@ impl App {
                     if ui.button("Change folder").clicked() {
                         self.pick(ctx);
                     }
+                    if ui.button("Look again").clicked() {
+                        self.preview(ctx);
+                    }
                     if self.can_undo && ui.button("Undo the last run").clicked() {
                         self.undo(ctx);
                     }
                     ui.menu_button("More", |ui| {
-                        if ui.button("Look again").clicked() {
-                            self.preview(ctx);
-                            ui.close();
-                        }
                         let restore = ui.button("Rebuild WAV and AIFF from the FLAC files");
                         if restore
                             .on_hover_text("Written next to each FLAC, which stays where it is")
@@ -256,7 +260,7 @@ impl App {
                     let title = match plan.conversions.len() {
                         0 if plan.is_empty() => "Nothing to do: this folder is already in order".into(),
                         0 => "No files to convert".into(),
-                        count => format!("{count} files to convert, {size}"),
+                        count => format!("{} to convert, {size}", counted(count, "file", "files")),
                     };
                     ui.label(egui::RichText::new(title).size(18.0));
                     let right = egui::Layout::right_to_left(egui::Align::Center);
@@ -264,13 +268,18 @@ impl App {
                 })
                 .inner;
             if !plan.moves.is_empty() {
-                ui.label(format!("{} other files to collect in their folders", plan.moves.len()));
+                ui.label(counted(
+                    plan.moves.len(),
+                    "other file to collect in its folder",
+                    "other files to collect in their folders",
+                ));
             }
             if plan.renames > 0 {
-                ui.label(format!("{} names to simplify", plan.renames));
+                ui.label(counted(plan.renames, "name to simplify", "names to simplify"));
             }
             if !plan.empty_folders.is_empty() {
-                ui.label(format!("{} empty folders to remove", plan.empty_folders.len()));
+                let empty = plan.empty_folders.len();
+                ui.label(counted(empty, "empty folder to remove", "empty folders to remove"));
             }
             plan.warnings.iter().for_each(|warning| theme::error(ui, warning));
             lists::plan(ui, &plan);
@@ -283,7 +292,7 @@ impl App {
                     "Convert also the files that FLAC can hold only by rounding",
                 );
                 theme::weak(ui, "They lose a little quality, so their originals stay in _old_wav_keep.");
-                lists::left(ui, "Files", &plan.lossy);
+                lists::left(ui, "Files", &plan.root, &plan.lossy);
             });
         }
         ui.checkbox(&mut self.options.delete_originals, "Delete the originals after checking each FLAC");

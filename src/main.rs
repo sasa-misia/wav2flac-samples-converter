@@ -7,7 +7,8 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use wav2flac::files::human_size;
 use wav2flac::plan::{self, Control, Left, Options, Plan};
-use wav2flac::{report, run, undo};
+use wav2flac::report::{self, counted};
+use wav2flac::{run, undo};
 
 /// Turns WAV and AIFF samples into FLAC without losing a single byte, and tidies up the rest of the
 /// folder. Without --apply it only shows what it would do.
@@ -151,14 +152,19 @@ fn convert(cli: ConvertOptions) -> Result<()> {
 
 fn print_plan(plan: &Plan, verbose: bool) {
     println!("Folder: {}", plan.root.display());
-    println!("To convert: {} files, {}", plan.conversions.len(), human_size(plan.audio_size()));
+    println!(
+        "To convert: {}, {}",
+        counted(plan.conversions.len(), "file", "files"),
+        human_size(plan.audio_size())
+    );
     let loops = plan.conversions.iter().filter(|conversion| conversion.has_loops).count();
     if loops > 0 {
         println!(
-            "  {loops} have loop points: they are kept inside, but most samplers read them only from WAV"
+            "  {} loop points: they are kept inside, but most samplers read them only from WAV",
+            counted(loops, "has", "have")
         );
     }
-    println!("To move: {} files", plan.moves.len());
+    println!("To move: {}", counted(plan.moves.len(), "file", "files"));
     if verbose {
         plan.conversions.iter().for_each(|conversion| println!("  convert {}", conversion.source.display()));
         plan.moves
@@ -174,7 +180,7 @@ fn print_plan(plan: &Plan, verbose: bool) {
     print_left("Fit into FLAC only with loss (add --lossy to convert them too)", &plan.lossy, true);
     print_left("Left as they are", &plan.left, verbose);
     if !plan.duplicates.is_empty() {
-        println!("Identical files: {} groups", plan.duplicates.len());
+        println!("Identical files: {}", counted(plan.duplicates.len(), "group", "groups"));
         for group in &plan.duplicates {
             group.iter().for_each(|path| println!("  {}", path.display()));
             println!();
@@ -197,11 +203,12 @@ fn print_left(title: &str, files: &[Left], with_paths: bool) {
 }
 
 fn finish_undo(result: undo::Undone) -> Result<()> {
-    println!("{} files put back", result.restored);
+    let (lines, errors) = report::way_back(&result);
+    lines.iter().for_each(|line| println!("{line}"));
     print_left("Not put back", &result.gone, true);
-    print_left("Errors, undo again after solving them", &result.errors, true);
+    print_left(errors, &result.errors, true);
     if !result.errors.is_empty() {
-        bail!("some files could not be put back");
+        bail!("some files were not handled; nothing was lost");
     }
     Ok(())
 }

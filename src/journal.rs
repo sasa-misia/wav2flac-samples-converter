@@ -3,7 +3,7 @@ use crate::files;
 use crate::parameters::WORK_FOLDER;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -93,17 +93,19 @@ fn numbers(folder: &Path) -> Result<Vec<(u32, PathBuf)>> {
     Ok(found)
 }
 
-/// Diary of the last run not undone yet.
+/// Diary of the last run not undone yet. One that changed nothing leaves an empty diary, which would hide the
+/// run before it.
 pub fn last(root: &Path) -> Result<Option<PathBuf>> {
     let folder = root.join(WORK_FOLDER);
     if !folder.is_dir() {
         return Ok(None);
     }
-    Ok(numbers(&folder)?
-        .into_iter()
-        .rev()
-        .map(|(_, path)| path)
-        .find(|path| files::extension(path) == "jsonl"))
+    for (_, path) in numbers(&folder)?.into_iter().rev() {
+        if files::extension(&path) == "jsonl" && fs::metadata(&path)?.len() > 0 {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 pub fn read(path: &Path) -> Result<Vec<Entry>> {
@@ -132,8 +134,11 @@ pub fn lock(root: &Path) -> Result<File> {
     let folder = root.join(WORK_FOLDER);
     fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
     let file = File::options().create(true).truncate(false).write(true).open(folder.join("lock"))?;
-    file.try_lock().context("another run is working on this folder")?;
-    Ok(file)
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => bail!("another run is working on this folder"),
+        Err(TryLockError::Error(error)) => Err(error).context("cannot reserve the folder for this run"),
+    }
 }
 
 #[cfg(test)]
@@ -151,5 +156,15 @@ mod tests {
         assert_eq!(read(&journal.path).unwrap(), [entry("a")]);
         journal.write(&entry("b")).unwrap();
         assert_eq!(read(&journal.path).unwrap(), [entry("a"), entry("b")]);
+    }
+
+    #[test]
+    fn a_folder_in_use_is_told_in_plain_words() {
+        let folder = tempfile::tempdir().unwrap();
+        let _lock = lock(folder.path()).unwrap();
+        assert_eq!(
+            format!("{:#}", lock(folder.path()).unwrap_err()),
+            "another run is working on this folder"
+        );
     }
 }

@@ -9,13 +9,30 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Default)]
+/// The two ways to have the originals again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// A whole run goes back.
+    Undo,
+    /// Only the originals, next to their FLAC files.
+    Rebuild,
+}
+
+#[derive(Debug, Clone)]
 pub struct Undone {
+    pub way: Way,
     pub restored: usize,
     /// Changes that can no longer be undone, because the user deleted or replaced something since.
     pub gone: Vec<Left>,
     /// Worth another try.
     pub errors: Vec<Left>,
+    pub cancelled: bool,
+}
+
+impl Undone {
+    fn new(way: Way) -> Self {
+        Self { way, restored: 0, gone: Vec::new(), errors: Vec::new(), cancelled: false }
+    }
 }
 
 /// What happened to one line of the diary.
@@ -32,13 +49,16 @@ pub fn undo(root: &Path, control: &Control) -> Result<Undone> {
     let path = journal::last(&root)?.context("there is nothing to undo in this folder")?;
     let _lock = journal::lock(&root)?;
     let entries = journal::read(&path)?;
-    let mut result = Undone::default();
+    let mut result = Undone::new(Way::Undo);
     for (index, entry) in entries.iter().rev().enumerate() {
-        ensure!(!control.is_cancelled(), "Stopped: undo again to finish");
+        if control.is_cancelled() {
+            result.cancelled = true;
+            break;
+        }
         let (Entry::Convert { from: name, .. }
         | Entry::Move { from: name, .. }
         | Entry::RemoveFolder { path: name }) = entry;
-        let left = |why| Left { path: root.join(name), why };
+        let left = |why| Left { path: files::below(&root, name), why };
         match undo_entry(&root, entry) {
             Ok(Step::Done) => result.restored += 1,
             Ok(Step::Nothing) => {}
@@ -53,7 +73,7 @@ pub fn undo(root: &Path, control: &Control) -> Result<Undone> {
         }
         (control.step)(index + 1, entries.len());
     }
-    if result.errors.is_empty() {
+    if result.errors.is_empty() && !result.cancelled {
         journal::mark_undone(&path)?;
     }
     Ok(result)
@@ -149,7 +169,8 @@ fn write_original(flac: &Path, target: &Path) -> Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    let part = FreeNames::default().take(PathBuf::from(format!("{}.part", target.display())));
+    // never longer than the name of the original, which can be as long as a name can be
+    let part = FreeNames::default().take(target.with_file_name("w2f.part"));
     let file = fs::File::create_new(&part).with_context(|| format!("cannot create {}", part.display()))?;
     let result = fill(flac, file).and_then(|()| files::move_file(&part, target));
     if result.is_err() && part.exists() {
@@ -184,9 +205,10 @@ pub fn flac_files(path: &Path) -> Result<Vec<PathBuf>> {
 /// holds a stored original: one made elsewhere may have tags and pictures that a WAV cannot keep.
 pub fn restore(flacs: &[PathBuf], remove_flac_files: bool, control: &Control) -> Undone {
     let mut names = FreeNames::default();
-    let mut result = Undone::default();
+    let mut result = Undone::new(Way::Rebuild);
     for (index, flac) in flacs.iter().enumerate() {
         if control.is_cancelled() {
+            result.cancelled = true;
             break;
         }
         match restore_one(flac, remove_flac_files, &mut names) {

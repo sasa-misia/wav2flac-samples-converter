@@ -15,6 +15,7 @@ Add a row whenever a shared building block appears.
 | Move a file | `files::move_file` |
 | Visit a folder | `files::walk` |
 | A path in the diary | `files::relative`, `files::inside` |
+| A number with its word ("1 file") | `report::counted` |
 | Progress and stop | `plan::Control`; in the window, `gui/job.rs` |
 | Colours, buttons, cards | `gui/theme.rs` (same file as in vst3-list: change both) |
 | Licences of the crates | `scripts/licenses.py` (same file as in vst3-list: change both) |

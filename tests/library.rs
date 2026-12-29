@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wav2flac::plan::{self, Control, Options, Plan};
+use wav2flac::report;
 use wav2flac::run::{self, Outcome};
 use wav2flac::undo;
 
@@ -248,9 +249,9 @@ fn undo_works_after_the_collected_files_are_deleted() {
 fn undo_leaves_the_files_of_the_user_alone() {
     let folder = folder_with(&[("Kick.wav", sample(1))]);
     apply(folder.path(), &deleting());
-    put(folder.path(), "Kick.wav.part", b"mine");
+    put(folder.path(), "w2f.part", b"mine");
     undo_all(folder.path());
-    assert_eq!(fs::read(folder.path().join("Kick.wav.part")).unwrap(), b"mine");
+    assert_eq!(fs::read(folder.path().join("w2f.part")).unwrap(), b"mine");
     assert_eq!(fs::read(folder.path().join("Kick.wav")).unwrap(), sample(1));
 }
 
@@ -290,4 +291,69 @@ fn the_preview_tells_every_rename_and_every_empty_folder() {
     let outcome = run::run(&plan, &control(&AtomicBool::new(false))).unwrap();
     assert_eq!((outcome.renamed, outcome.removed_folders.len()), (1, 2));
     assert!(root.join("_old_wav_check/D/è.wav").exists());
+}
+
+#[test]
+fn an_original_with_the_longest_name_comes_back() {
+    // "….flac" is as long as a name can be: nothing longer can be written on the way back
+    let long = format!("{}.wav", "a".repeat(250));
+    let folder = folder_with(&[(&long, sample(1))]);
+    let root = folder.path();
+    apply(root, &deleting());
+    let flacs = undo::flac_files(root).unwrap();
+    let rebuilt = undo::restore(&flacs, false, &control(&AtomicBool::new(false)));
+    assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
+    fs::remove_file(root.join(&long)).unwrap();
+    undo_all(root);
+    assert_eq!(contents(root), Contents::from([(long, sample(1))]));
+}
+
+#[test]
+fn undo_skips_the_runs_that_changed_nothing() {
+    // too short to get smaller, so it is planned at every run and never converted
+    let folder = folder_with(&[("Kick.wav", sample(1)), ("tick.wav", wav(1, 1, 16, &[1, 2, 3, 4], &[]))]);
+    let root = folder.path();
+    apply(root, &Options::default());
+    let second = apply(root, &Options::default());
+    assert_eq!((second.converted, second.not_smaller.len()), (0, 1));
+    assert_eq!(undo_once(root).restored, 1);
+    assert!(root.join("Kick.wav").exists());
+}
+
+#[test]
+fn a_missing_folder_and_a_file_are_told_apart() {
+    let folder = folder_with(&[("Kick.wav", sample(1))]);
+    let message = |name: &str| {
+        let stop = AtomicBool::new(false);
+        plan::make(&folder.path().join(name), &Options::default(), &control(&stop)).unwrap_err().to_string()
+    };
+    assert!(message("nothing").ends_with("does not exist"));
+    assert!(message("Kick.wav").ends_with("is not a folder"));
+}
+
+#[test]
+fn a_stopped_way_back_says_so_and_can_be_finished() {
+    let folder = folder_with(&[("a.wav", sample(1)), ("b.wav", sample(2)), ("c.wav", sample(3))]);
+    let root = folder.path();
+    apply(root, &deleting());
+    let cancelled = AtomicBool::new(false);
+    let stop = |done, _| cancelled.store(done == 1, Ordering::Relaxed);
+    let flacs = undo::flac_files(root).unwrap();
+    let rebuilt = undo::restore(&flacs, false, &Control { cancelled: &cancelled, step: &stop });
+    assert_eq!(report::way_back(&rebuilt).0, ["Stopped before the end.", "1 original rebuilt"]);
+    fs::remove_file(root.join("a.wav")).unwrap();
+    cancelled.store(false, Ordering::Relaxed);
+    let undone = undo::undo(root, &Control { cancelled: &cancelled, step: &stop }).unwrap();
+    assert_eq!(
+        report::way_back(&undone).0,
+        ["Stopped before the end: undo again to finish.", "1 change undone"]
+    );
+    undo_all(root);
+    assert_eq!(contents(root).keys().collect::<Vec<_>>(), ["a.wav", "b.wav", "c.wav"]);
+}
+
+#[test]
+fn a_rebuild_without_flac_files_says_so() {
+    let nothing = undo::restore(&[], false, &control(&AtomicBool::new(false)));
+    assert_eq!(report::way_back(&nothing).0, ["No FLAC files to rebuild from."]);
 }

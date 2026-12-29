@@ -1,12 +1,13 @@
 //! Long lists of files, closed until the user opens them and drawn only where visible.
 use eframe::egui;
+use std::path::Path;
 use wav2flac::plan::{Left, Plan};
 use wav2flac::report;
 
 const MAX_HEIGHT: f32 = 220.0;
 
 pub fn plan(ui: &mut egui::Ui, plan: &Plan) {
-    let show = |path: &std::path::Path| path.strip_prefix(&plan.root).unwrap_or(path).display().to_string();
+    let show = |path: &Path| short(&plan.root, path);
     let conversions: Vec<String> = plan
         .conversions
         .iter()
@@ -21,7 +22,7 @@ pub fn plan(ui: &mut egui::Ui, plan: &Plan) {
     let moves: Vec<String> =
         plan.moves.iter().map(|file| format!("{}  →  {}", show(&file.from), show(&file.to))).collect();
     lines(ui, "To collect", &moves);
-    left(ui, "Left as they are", &plan.left);
+    left(ui, "Left as they are", &plan.root, &plan.left);
     let duplicates: Vec<String> = plan
         .duplicates
         .iter()
@@ -30,11 +31,16 @@ pub fn plan(ui: &mut egui::Ui, plan: &Plan) {
     lines(ui, "Identical files", &duplicates);
 }
 
-pub fn left(ui: &mut egui::Ui, title: &str, files: &[Left]) {
+/// The folder is already at the top of the page.
+fn short(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).display().to_string()
+}
+
+pub fn left(ui: &mut egui::Ui, title: &str, root: &Path, files: &[Left]) {
     let mut text = Vec::new();
     for (why, files) in report::grouped(files) {
         text.push(format!("{why}:"));
-        text.extend(files.iter().map(|left| format!("    {}", left.path.display())));
+        text.extend(files.iter().map(|left| format!("    {}", short(root, &left.path))));
     }
     titled(ui, title, files.len(), &text);
 }

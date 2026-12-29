@@ -4,6 +4,20 @@ What users notice, newest first. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- A new icon, drawn by hand: in the files, the window and the taskbar. The window had the logo of the library it is made with.
+- *Look again* is a button of its own, to go on after a stop or an undo.
+
+### Fixed
+
+- With the originals deleted, undo and rebuild could not write back a WAV or AIFF whose name had almost the maximum
+  length. Nothing was lost: the FLAC stayed, with everything inside.
+- Undo no longer stops at a run that changed nothing: it goes to the one before.
+- A stopped undo or rebuild says so. A rebuild no longer tells you to "undo again".
+- A file dropped on the window, or a folder that does not exist, gets an answer instead of silence.
+- Clearer messages: "1 file" and not "1 files", another run in the same folder, sound values that are not numbers.
+
 ## [2.0.1] - 2026-12-22
 
 ### Added
