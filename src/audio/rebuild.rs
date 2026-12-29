@@ -3,11 +3,11 @@ use super::pcm::Encoding;
 use super::source::{self, Container};
 use super::{EXTRA_BLOCK, FLAG_NO_PADDING, LOSSY_TAG};
 use crate::parameters::FRAMES_PER_STEP;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use flac_codec::decode::{FlacSampleReader, Metadata};
-use flac_codec::metadata::{Application, BlockList, VorbisComment};
+use flac_codec::metadata::{Application, BlockList, Cuesheet, Picture, VorbisComment};
 use std::fs::File;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// Everything around the audio.
@@ -188,6 +188,48 @@ pub fn prove(flac: &Path, original: &Path) -> Result<()> {
     let mut rest = [0];
     ensure!(comparison.original.read(&mut rest)? == 0, "the original has more data than the FLAC file");
     Ok(())
+}
+
+/// Whether the tags and pictures of a FLAC are still the ones that the conversion of `original` writes: what
+/// was changed later is nowhere else. An index or empty space added by other programs does not count.
+pub fn is_unchanged(flac: &Path, original: &Path) -> Result<bool> {
+    let reader = open(flac)?;
+    let blocks: &BlockList = reader.metadata();
+    let known = [Application::RIFF, Application::AIFF, EXTRA_BLOCK];
+    if blocks.has::<Picture>()
+        || blocks.has::<Cuesheet>()
+        || blocks.get_all::<Application>().any(|block| !known.contains(&block.id))
+        || has_tags_at_the_end(flac)?
+    {
+        return Ok(false);
+    }
+    let source = source::read(original).map_err(|refusal| anyhow!("{refusal}"))?;
+    let mut written: Vec<String> =
+        source.tags.iter().map(|(field, text)| format!("{field}={text}")).collect();
+    let is_ours = |tag: &&String| tag.split_once('=').is_none_or(|(field, _)| field != LOSSY_TAG);
+    let mut found: Vec<String> = blocks
+        .get_all::<VorbisComment>()
+        .flat_map(|comment| comment.fields.iter().filter(is_ours).cloned())
+        .collect();
+    // programs that write tags may change their order
+    written.sort();
+    found.sort();
+    Ok(written == found)
+}
+
+/// Some programs add tags of other formats, ID3v1 and APE, after the audio, where FLAC readers do not look.
+fn has_tags_at_the_end(flac: &Path) -> Result<bool> {
+    const ID3: usize = 128;
+    const APE: usize = 32;
+    let mut file = File::open(flac)?;
+    let from = file.metadata()?.len().saturating_sub((ID3 + APE) as u64);
+    file.seek(SeekFrom::Start(from))?;
+    let mut end = Vec::with_capacity(ID3 + APE);
+    file.read_to_end(&mut end)?;
+    let is_at = |distance: usize, mark: &[u8]| {
+        end.len().checked_sub(distance).is_some_and(|start| end[start..].starts_with(mark))
+    };
+    Ok(is_at(ID3, b"TAG") || is_at(APE, b"APETAGEX"))
 }
 
 /// Accepts only the bytes of the original file, in order.

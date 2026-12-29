@@ -3,6 +3,8 @@
 mod icon;
 mod job;
 mod lists;
+#[cfg(test)]
+mod tests;
 mod theme;
 
 use eframe::egui;
@@ -13,7 +15,7 @@ use wav2flac::journal;
 use wav2flac::plan::{self, Options, Plan};
 use wav2flac::report::{self, counted};
 use wav2flac::run::{self, Outcome};
-use wav2flac::undo::{self, Undone};
+use wav2flac::undo::{self, Undone, Way};
 
 const TITLE: &str = "wav2flac";
 const WINDOW_SIZE: [f32; 2] = [820.0, 720.0];
@@ -22,6 +24,7 @@ const PAGE_WIDTH: f32 = 720.0;
 const MARGIN: f32 = 24.0;
 const HEADER_PICTURE: f32 = 52.0;
 const EMPTY_PICTURE: f32 = 112.0;
+const TITLE_SIZE: f32 = 18.0;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -45,6 +48,7 @@ fn main() -> eframe::Result {
                 folder: None,
                 options: Options::default(),
                 can_undo: false,
+                asking: None,
                 job: None,
                 view: View::Empty,
             };
@@ -80,6 +84,8 @@ struct App {
     folder: Option<PathBuf>,
     options: Options,
     can_undo: bool,
+    /// Waits for a yes: nothing changes on the first click.
+    asking: Option<Way>,
     job: Option<Job<Done>>,
     view: View,
 }
@@ -129,6 +135,7 @@ impl App {
         let Some(folder) = self.folder.clone() else { return };
         self.can_undo = journal::last(&folder).is_ok_and(|diary| diary.is_some());
         let options = self.options.clone();
+        self.asking = None;
         self.view = View::Empty;
         self.job = Some(Job::start(ctx, "Looking at the files…", move |control| {
             Done::Previewed(plan::make(&folder, &options, control))
@@ -180,6 +187,10 @@ impl App {
             theme::card(ui, |ui| job.show(ui));
             return;
         }
+        if let Some(way) = self.asking {
+            self.question(ui, ctx, way);
+            return;
+        }
         let root = self.folder.clone().unwrap_or_default();
         match std::mem::take(&mut self.view) {
             View::Empty => {}
@@ -212,6 +223,40 @@ impl App {
                 self.view = View::Failed(error);
             }
         }
+    }
+
+    /// In place of the page, which comes back after a no.
+    fn question(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, way: Way) {
+        let (title, explanation, yes) = match way {
+            Way::Undo => (
+                "Undo the last run?",
+                "Everything goes back to its place, and the FLAC files made by that run are deleted. Those with tags \
+                 or pictures added since stay.",
+                "Undo",
+            ),
+            Way::Rebuild => (
+                "Rebuild WAV and AIFF from the FLAC files?",
+                "Each one is written next to its FLAC, in this folder and in those inside it. The FLAC files stay. \
+                 This cannot be undone here: to go back, delete the new files yourself.",
+                "Rebuild",
+            ),
+        };
+        theme::card(ui, |ui| {
+            ui.label(egui::RichText::new(title).size(TITLE_SIZE));
+            ui.label(explanation);
+            ui.horizontal(|ui| {
+                if theme::primary(ui, true, yes) {
+                    self.asking = None;
+                    match way {
+                        Way::Undo => self.undo(ctx),
+                        Way::Rebuild => self.restore(ctx),
+                    }
+                }
+                if ui.button("Cancel").clicked() {
+                    self.asking = None;
+                }
+            });
+        });
     }
 
     fn header(&self, ui: &mut egui::Ui) {
@@ -255,16 +300,12 @@ impl App {
                     if ui.button("Look again").clicked() {
                         self.preview(ctx);
                     }
-                    if self.can_undo && ui.button("Undo the last run").clicked() {
-                        self.undo(ctx);
+                    if self.can_undo && ui.button("Undo the last run…").clicked() {
+                        self.asking = Some(Way::Undo);
                     }
                     ui.menu_button("More", |ui| {
-                        let restore = ui.button("Rebuild WAV and AIFF from the FLAC files");
-                        if restore
-                            .on_hover_text("Written next to each FLAC, which stays where it is")
-                            .clicked()
-                        {
-                            self.restore(ctx);
+                        if ui.button("Rebuild WAV and AIFF from the FLAC files…").clicked() {
+                            self.asking = Some(Way::Rebuild);
                             ui.close();
                         }
                     });
@@ -290,7 +331,7 @@ impl App {
                         0 => "No files to convert".into(),
                         count => format!("{} to convert, {size}", counted(count, "file", "files")),
                     };
-                    ui.label(egui::RichText::new(title).size(18.0));
+                    ui.label(egui::RichText::new(title).size(TITLE_SIZE));
                     let right = egui::Layout::right_to_left(egui::Align::Center);
                     ui.with_layout(right, |ui| !plan.is_empty() && theme::primary(ui, true, "Start")).inner
                 })

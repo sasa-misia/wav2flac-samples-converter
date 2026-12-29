@@ -9,6 +9,8 @@ use std::fs;
 use std::io::{BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+const CHANGED: &str = "it has other tags or pictures than those of its original";
+
 /// The two ways to have the originals again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
@@ -157,10 +159,11 @@ fn undo_conversion(from: &Path, flac: &Path, kept: Option<&Path>, created: bool)
 fn check_ours(flac: &Path, original: &Path, back: bool) -> Result<()> {
     // the same audio is not enough: encoded again elsewhere, it may have new tags and pictures
     ensure!(rebuild::origin(flac)?.is_stored, "it was made by another program");
-    if back && rebuild::is_lossy(flac)? {
-        return Ok(());
+    if !(back && rebuild::is_lossy(flac)?) {
+        rebuild::prove(flac, original).context("it does not give back the file next to it")?;
     }
-    rebuild::prove(flac, original).context("it does not give back the file next to it")
+    ensure!(rebuild::is_unchanged(flac, original)?, CHANGED);
+    Ok(())
 }
 
 /// The diary may have been edited: nothing outside the folder is touched, not even through a link.
@@ -238,8 +241,8 @@ pub fn flac_files(path: &Path) -> Result<Vec<PathBuf>> {
     Ok(tree.files.into_iter().filter(|path| files::extension(path) == "flac").collect())
 }
 
-/// Rebuilds the original of each FLAC beside it. The FLAC goes away only when asked, and only if it
-/// holds a stored original: one made elsewhere may have tags and pictures that a WAV cannot keep.
+/// Rebuilds the original of each FLAC beside it. The FLAC goes away only when asked, and only if it holds a
+/// stored original and nothing more: a WAV cannot keep tags and pictures added elsewhere.
 pub fn restore(flacs: &[PathBuf], remove_flac_files: bool, control: &Control) -> Undone {
     let mut names = FreeNames::default();
     let mut result = Undone::new(Way::Rebuild);
@@ -272,6 +275,9 @@ fn restore_one(flac: &Path, remove: bool, names: &mut FreeNames) -> Result<Optio
         return Ok(Some(Left { path: flac.to_path_buf(), why }));
     }
     rebuild::prove(flac, &target).context("the proof failed, so the FLAC was kept")?;
+    if !rebuild::is_unchanged(flac, &target)? {
+        return Ok(Some(Left { path: flac.to_path_buf(), why: format!("Kept: {CHANGED}") }));
+    }
     fs::remove_file(flac).context("cannot delete the FLAC")?;
     Ok(None)
 }

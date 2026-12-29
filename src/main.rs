@@ -76,7 +76,7 @@ enum Command {
     Restore {
         /// FLAC file, or folder that contains them
         path: PathBuf,
-        /// Delete each FLAC once its original has been rebuilt and checked
+        /// Delete each FLAC once its original has been rebuilt and checked, unless it has other tags or pictures
         #[arg(long)]
         remove_flac: bool,
     },

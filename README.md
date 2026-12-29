@@ -8,7 +8,7 @@ folder, and can put everything back as it was.
 - **Safe**: each FLAC must give back the original file, byte by byte, before the original is touched.
 - **Nothing is lost**: loop points, markers and every other piece of metadata go into the FLAC and
   come back with it.
-- **A preview first**: you see what will happen, then you decide. One click undoes a whole run.
+- **A preview first**: you see what will happen, then you decide. A whole run can be undone.
 - **Ready to use**: one file for Windows or Linux, no ffmpeg and nothing else to install. The one for macOS is
   added after the others and nobody has tried it by hand on a Mac yet.
 
