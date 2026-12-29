@@ -1,5 +1,6 @@
 //! Window of wav2flac: choose a folder, look at the preview, convert. Nothing changes before the click.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod icon;
 mod job;
 mod lists;
 mod theme;
@@ -23,6 +24,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
+            .with_icon(icon::load().map_err(eframe::Error::AppCreation)?)
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()

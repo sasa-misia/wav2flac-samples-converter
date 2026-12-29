@@ -60,6 +60,19 @@ gh release upload vX.Y.Z dist/wav2flac-*-macos.tar.gz dist/SHA256SUMS --clobber
 | `THIRD_PARTY_LICENSES.txt` | Licences of the crates and fonts inside the programs; the `.tar.gz` files hold a copy |
 | `SHA256SUMS` | Checksums of all of them |
 
+## The icon
+
+Drawn by hand, with fewer strokes at small sizes: change the drawings together, never shrink the large one.
+
+| File in `assets/` | For |
+| --- | --- |
+| `icon.ico` | Windows programs, 16 to 256 pixels, three levels of detail |
+| `icon-mid.png` | Window and taskbar on Windows and Linux |
+| `icon.png` | README, and the Dock while the macOS app runs |
+| `icon.icns` | macOS app in the Finder: the images of `icon.ico` from 32 pixels up, and `icon.png` |
+
+Linux on Wayland takes the icon from an installed `.desktop` file, which a program in a single file does not have.
+
 ## Licences of others
 
 `scripts/package.sh` writes `THIRD_PARTY_LICENSES.txt` from `Cargo.lock` with `scripts/licenses.py`: nothing to do by hand.
